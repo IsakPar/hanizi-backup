@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "HanziMaster Mock",
+    "slug": "hanzimaster-mock",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.isakpar.hanzimastermock"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#1C1917"
+      },
+      "package": "com.isakpar.hanzimastermock"
+    },
+    "plugins": [
+      "expo-sqlite"
+    ]
+  }
+}
