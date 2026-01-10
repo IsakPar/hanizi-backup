@@ -1,4 +1,4 @@
-package com.isakpar.hanzimastermock
+package com.polymasterlabs.hanzimaster
 
 import android.os.Build
 import android.os.Bundle

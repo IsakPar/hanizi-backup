@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "HanziMaster Mock",
+    "name": "HanziMaster",
     "slug": "hanzimaster-mock",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -8,16 +8,46 @@
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.isakpar.hanzimastermock"
+      "bundleIdentifier": "com.polymasterlabs.hanzimaster"
     },
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#1C1917"
       },
-      "package": "com.isakpar.hanzimastermock"
+      "package": "com.polymasterlabs.hanzimaster"
     },
     "plugins": [
-      "expo-sqlite"
-    ]
+      "expo-sqlite",
+      "expo-secure-store",
+      [
+        "@sentry/react-native/expo",
+        {
+          "organization": "polymasterlabs",
+          "project": "hanzimaster-mobile"
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#C23A3A",
+          "sounds": []
+        }
+      ]
+    ],
+    "notification": {
+      "icon": "./assets/notification-icon.png",
+      "color": "#C23A3A",
+      "androidMode": "default"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "315c17d1-c344-487a-8e27-d9608247d5f4"
+      }
+    },
+    "runtimeVersion": "1.0.0",
+    "updates": {
+      "url": "https://u.expo.dev/315c17d1-c344-487a-8e27-d9608247d5f4"
+    }
   }
 }

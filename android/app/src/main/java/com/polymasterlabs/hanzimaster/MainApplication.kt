@@ -1,4 +1,4 @@
-package com.isakpar.hanzimastermock
+package com.polymasterlabs.hanzimaster
 
 import android.app.Application
 import android.content.res.Configuration
