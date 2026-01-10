@@ -6,19 +6,22 @@
 
 import React from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import Animated, { FadeInDown, Easing } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BookOpen, ArrowRight, Volume2 } from 'lucide-react-native';
 import { GrammarBlockContent, BlockResult } from '../../../types/lesson';
 import { colors, spacing, borderRadius, shadows, typography } from '../../../theme';
+import { LessonSettingsState } from '../LessonSettings';
 
 interface GrammarBlockProps {
   data: GrammarBlockContent;
   onNext: (result?: BlockResult) => void;
   onBack?: () => void;
+  settings?: LessonSettingsState;
 }
 
-export function GrammarBlock({ data, onNext, onBack }: GrammarBlockProps) {
+export function GrammarBlock({ data, onNext, onBack, settings }: GrammarBlockProps) {
+  const showPinyin = settings?.showPinyin ?? true;
   const handleContinue = () => {
     onNext();
   };
@@ -49,7 +52,7 @@ export function GrammarBlock({ data, onNext, onBack }: GrammarBlockProps) {
             {data.examples.map((example, index) => (
               <Animated.View
                 key={index}
-                entering={FadeInDown.delay(index * 100).springify()}
+                entering={FadeInDown.delay(index * 100).duration(300).easing(Easing.out(Easing.cubic))}
                 style={styles.exampleCard}
               >
                 <View style={styles.exampleNumber}>
@@ -57,7 +60,9 @@ export function GrammarBlock({ data, onNext, onBack }: GrammarBlockProps) {
                 </View>
                 <View style={styles.exampleContent}>
                   <Text style={styles.exampleSentence}>{example.sentence}</Text>
-                  <Text style={styles.examplePinyin}>{example.pinyin}</Text>
+                  {showPinyin && example.pinyin && (
+                    <Text style={styles.examplePinyin}>{example.pinyin}</Text>
+                  )}
                   <Text style={styles.exampleTranslation}>{example.translation}</Text>
                 </View>
               </Animated.View>

@@ -16,6 +16,9 @@ function mapRowToMeta(r: any): TargetMeta {
     lv: r.lv,
     pi: r.pi,
     cr: r.cr === 1,
+    // Gap detection fields (with defaults for migration)
+    gap: r.gap === 1,
+    gc: r.gc ?? 0,
   };
 }
 
@@ -37,8 +40,28 @@ export async function getMeta(tid: string): Promise<TargetMeta | null> {
 export async function saveMeta(meta: TargetMeta, syncedAt: number): Promise<void> {
   const d = getDb();
   await d.runAsync(
-    `INSERT OR REPLACE INTO tm (tid, tt, lv, pi, cr, sa) VALUES (?, ?, ?, ?, ?, ?)`,
-    [meta.tid, meta.tt, meta.lv, meta.pi, meta.cr ? 1 : 0, syncedAt]
+    `INSERT OR REPLACE INTO tm (tid, tt, lv, pi, cr, sa, gap, gc) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      meta.tid,
+      meta.tt,
+      meta.lv,
+      meta.pi,
+      meta.cr ? 1 : 0,
+      syncedAt,
+      meta.gap ? 1 : 0,
+      meta.gc ?? 0,
+    ]
+  );
+}
+
+/**
+ * Update only gap-related fields for a meta (used by gap detection)
+ */
+export async function updateMetaGap(tid: string, gap: boolean, gc: number): Promise<void> {
+  const d = getDb();
+  await d.runAsync(
+    `UPDATE tm SET gap = ?, gc = ? WHERE tid = ?`,
+    [gap ? 1 : 0, gc, tid]
   );
 }
 
@@ -52,8 +75,17 @@ export async function bulkSaveMeta(metas: TargetMeta[], syncedAt: number): Promi
   await d.withTransactionAsync(async () => {
     for (const meta of metas) {
       await d.runAsync(
-        `INSERT OR REPLACE INTO tm (tid, tt, lv, pi, cr, sa) VALUES (?, ?, ?, ?, ?, ?)`,
-        [meta.tid, meta.tt, meta.lv, meta.pi, meta.cr ? 1 : 0, syncedAt]
+        `INSERT OR REPLACE INTO tm (tid, tt, lv, pi, cr, sa, gap, gc) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          meta.tid,
+          meta.tt,
+          meta.lv,
+          meta.pi,
+          meta.cr ? 1 : 0,
+          syncedAt,
+          meta.gap ? 1 : 0,
+          meta.gc ?? 0,
+        ]
       );
     }
   });

@@ -16,6 +16,8 @@ export interface DailyActivity {
   correctCount: number;
   durationMs: number;
   uniqueWords: number;
+  /** Sum of weighted scores: Σ(weight × (correct ? 1 : -0.5)) */
+  weightedScore: number;
 }
 
 export interface StreakInfo {
@@ -40,16 +42,33 @@ export async function getActivityHistory(days: number = 30): Promise<DailyActivi
 
     const records = await Storage.getActivityHistory(currentUid, cutoff, now);
 
-    const byDate = new Map<string, { events: number; correct: number; duration: number; words: Set<string> }>();
+    const byDate = new Map<string, { 
+      events: number; 
+      correct: number; 
+      duration: number; 
+      words: Set<string>;
+      weightedScore: number;
+    }>();
 
     for (const rec of records) {
       const date = new Date(rec.ts).toISOString().split('T')[0];
-      const entry = byDate.get(date) || { events: 0, correct: 0, duration: 0, words: new Set() };
+      const entry = byDate.get(date) || { 
+        events: 0, 
+        correct: 0, 
+        duration: 0, 
+        words: new Set(),
+        weightedScore: 0,
+      };
 
       entry.events++;
       if (rec.r) entry.correct++;
       entry.duration += rec.d || 0;
       entry.words.add(rec.tid);
+      
+      // Calculate weighted score: weight × (correct ? +1 : -0.5)
+      const weight = rec.w ?? 1;
+      const sign = rec.r ? 1 : -0.5;
+      entry.weightedScore += weight * sign;
 
       byDate.set(date, entry);
     }
@@ -62,6 +81,7 @@ export async function getActivityHistory(days: number = 30): Promise<DailyActivi
         correctCount: data.correct,
         durationMs: data.duration,
         uniqueWords: data.words.size,
+        weightedScore: Math.max(0, data.weightedScore), // Floor at 0
       });
     }
 

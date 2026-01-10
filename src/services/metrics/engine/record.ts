@@ -17,6 +17,10 @@ import { getEventWeight, isPassiveExposure, MAX_PASSIVE_PER_WORD_PER_DAY } from 
 import { computeMetric, initSchedule, updateSchedule, updateScheduleWithQuality } from '../compute';
 import * as Storage from '../storage';
 import { currentUid, metricsCache, ensureInit, log } from './state';
+import { applyConfidenceUpdate } from './confidence';
+import { recordConfusion } from './confusion';
+import { checkAndMarkGap, maybeAutoClearGap } from './mastery';
+import { K } from '../types';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -53,6 +57,9 @@ export async function recordPractice(input: RecordInput): Promise<void> {
   log('record', { targetId: input.targetId, mode: input.mode, correct: input.correct, attempts: input.attempts });
   const now = Date.now();
 
+  // Capture previous metric BEFORE recording (for confidence tracking)
+  const previousMetric = metricsCache.get(input.targetId) ?? 0;
+
   let quality: AttemptQuality | null = null;
   let weight = input.weight ?? 1.0;
   let correct = input.correct;
@@ -76,11 +83,14 @@ export async function recordPractice(input: RecordInput): Promise<void> {
     s: false,
   };
 
+  // Get schedule for decay rate (used in metric computation)
+  let schedule = await Storage.getSchedule(currentUid!, input.targetId);
+  const decayRate = schedule?.dr ?? 1.0;
+
   // Use transaction for data consistency
   await Storage.withTransaction(async () => {
     await Storage.insertRecord(record);
 
-    let schedule = await Storage.getSchedule(currentUid!, input.targetId);
     if (!schedule) {
       schedule = initSchedule(input.targetId, record.tt, currentUid!, now);
     }
@@ -93,10 +103,18 @@ export async function recordPractice(input: RecordInput): Promise<void> {
     await Storage.saveSchedule(schedule);
   });
 
-  // Recompute metric for this target
+  // Recompute metric for this target with personalized decay rate
   const records = await Storage.getRecordsForTarget(currentUid!, input.targetId);
-  const metric = computeMetric(records, now);
+  const metric = computeMetric(records, now, decayRate);
   metricsCache.set(input.targetId, metric);
+
+  // Update confidence tracking
+  await applyConfidenceUpdate(input.targetId, {
+    targetId: input.targetId,
+    previousMetric,
+    wasCorrect: correct,
+    responseMs: input.durationMs,
+  });
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -125,6 +143,9 @@ export async function recordStrengthEvent(event: StrengthEvent): Promise<void> {
     await Storage.incrementPassiveCount(currentUid!, event.targetId);
   }
 
+  // Capture previous metric BEFORE recording (for confidence tracking)
+  const previousMetric = metricsCache.get(event.targetId) ?? 0;
+
   let weight = getEventWeight(event.source, event.weight);
   let correct = event.correct ?? true;
 
@@ -148,12 +169,15 @@ export async function recordStrengthEvent(event: StrengthEvent): Promise<void> {
     s: false,
   };
 
+  // Get schedule for decay rate (used in metric computation)
+  let schedule = await Storage.getSchedule(currentUid!, event.targetId);
+  const decayRate = schedule?.dr ?? 1.0;
+
   // Use transaction for data consistency
   await Storage.withTransaction(async () => {
     await Storage.insertRecord(record);
 
     if (!isPassiveExposure(event.source)) {
-      let schedule = await Storage.getSchedule(currentUid!, event.targetId);
       if (!schedule) {
         schedule = initSchedule(event.targetId, record.tt, currentUid!, now);
       }
@@ -167,10 +191,40 @@ export async function recordStrengthEvent(event: StrengthEvent): Promise<void> {
     }
   });
 
-  // Recompute metric
+  // Recompute metric with personalized decay rate
   const records = await Storage.getRecordsForTarget(currentUid!, event.targetId);
-  const metric = computeMetric(records, now);
+  const metric = computeMetric(records, now, decayRate);
   metricsCache.set(event.targetId, metric);
+
+  // Track confusion if wrong MCQ answer was selected
+  if (!correct && event.selectedOption) {
+    await recordConfusion(event.targetId, event.selectedOption);
+  }
+
+  // Update confidence tracking (non-passive events only)
+  if (!isPassiveExposure(event.source)) {
+    await applyConfidenceUpdate(event.targetId, {
+      targetId: event.targetId,
+      previousMetric,
+      wasCorrect: correct,
+      responseMs: event.durationMs ?? 0,
+    });
+
+    // Gap detection: check if we need to mark/clear gaps
+    const meta = await Storage.getMeta(event.targetId);
+    if (meta) {
+      const userLevel = (await Storage.getPosition(currentUid!))?.cl ?? 1;
+
+      if (!correct) {
+        // Check if this failure should mark a gap
+        await checkAndMarkGap(event.targetId, meta.lv, userLevel, false);
+      } else {
+        // Maybe auto-clear gap if performance is strong
+        const wasQuick = (event.durationMs ?? 0) < K.ST;
+        await maybeAutoClearGap(event.targetId, metric, correct, wasQuick);
+      }
+    }
+  }
 
   log('recordStrengthEvent', { targetId: event.targetId, newMetric: metric });
 }

@@ -10,16 +10,17 @@ import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-nati
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
-  withSpring,
   withTiming,
   FadeInDown,
   FadeIn,
+  Easing,
 } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Check, X, HelpCircle, ArrowRight } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { QuizBlockContent, BlockResult } from '../../../types/lesson';
-import { colors, spacing, borderRadius, shadows, typography } from '../../../theme';
+import { colors, spacing, borderRadius, shadows } from '../../../theme';
+import { BlockHeader } from './shared';
 
 interface QuizBlockProps {
   data: QuizBlockContent;
@@ -81,16 +82,12 @@ export function QuizBlock({ data, onNext }: QuizBlockProps) {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Question header */}
-        <View style={styles.header}>
-          <View style={styles.iconBadge}>
-            <HelpCircle size={28} color="#FFFFFF" />
-          </View>
-          <Text style={styles.question}>{data.question}</Text>
-          {data.questionPinyin && (
-            <Text style={styles.questionPinyin}>{data.questionPinyin}</Text>
-          )}
-        </View>
+        <BlockHeader
+          icon={<HelpCircle size={16} color={colors.vermilion} />}
+          label="Question"
+          instruction={data.question}
+          subtitle={data.questionPinyin}
+        />
 
         {/* Options */}
         <View style={styles.optionsContainer}>
@@ -164,12 +161,17 @@ function QuizOption({
   const scale = useSharedValue(1);
 
   useEffect(() => {
-    if (isSelected || isWrong) {
-      scale.value = withSpring(isSelected ? 1.02 : 1);
+    if (isCorrect) {
+      scale.value = withTiming(1.02, { duration: 200, easing: Easing.out(Easing.cubic) });
+    } else if (isWrong) {
+      scale.value = withTiming(0.98, { duration: 150, easing: Easing.out(Easing.cubic) });
+      setTimeout(() => {
+        scale.value = withTiming(1, { duration: 150, easing: Easing.out(Easing.cubic) });
+      }, 150);
     } else {
-      scale.value = withSpring(1);
+      scale.value = withTiming(1, { duration: 150, easing: Easing.out(Easing.cubic) });
     }
-  }, [isSelected, isWrong]);
+  }, [isSelected, isWrong, isCorrect]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
@@ -178,44 +180,52 @@ function QuizOption({
   let bgColors: readonly [string, string] = ['#FFFFFF', '#FAFAF9'];
   let borderColor = colors.border;
   let textColor = colors.textPrimary;
-  let iconBg = 'transparent';
 
   if (isCorrect) {
     bgColors = [colors.jade, colors.jadeLight];
     borderColor = colors.jade;
     textColor = '#FFFFFF';
-    iconBg = 'rgba(255,255,255,0.2)';
   } else if (isWrong) {
-    bgColors = [colors.vermilion, colors.vermilionLight];
+    bgColors = ['#FEF2F2', '#FEE2E2'];
     borderColor = colors.vermilion;
-    textColor = '#FFFFFF';
-    iconBg = 'rgba(255,255,255,0.2)';
+    textColor = colors.vermilion;
   }
 
+  const enteringAnimation = FadeInDown
+    .delay(index * 60)
+    .duration(300)
+    .easing(Easing.out(Easing.cubic));
+
   return (
-    <Animated.View entering={FadeInDown.delay(index * 80).springify()} style={animatedStyle}>
+    <Animated.View entering={enteringAnimation} style={animatedStyle}>
       <TouchableOpacity
         onPress={onSelect}
-        activeOpacity={0.9}
+        activeOpacity={0.8}
         disabled={isDisabled}
       >
         <LinearGradient
           colors={bgColors}
           style={[styles.optionCard, { borderColor }]}
           start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0 }}
+          end={{ x: 1, y: 1 }}
         >
           <Text style={[styles.optionText, { color: textColor }]}>{option}</Text>
 
           {isCorrect && (
-            <View style={[styles.iconCircle, { backgroundColor: iconBg }]}>
-              <Check size={18} color="#FFFFFF" />
-            </View>
+            <Animated.View
+              entering={FadeIn.duration(200)}
+              style={styles.iconCircle}
+            >
+              <Check size={18} color="#FFFFFF" strokeWidth={3} />
+            </Animated.View>
           )}
           {isWrong && (
-            <View style={[styles.iconCircle, { backgroundColor: iconBg }]}>
-              <X size={18} color="#FFFFFF" />
-            </View>
+            <Animated.View
+              entering={FadeIn.duration(200)}
+              style={[styles.iconCircle, styles.iconCircleWrong]}
+            >
+              <X size={16} color={colors.vermilion} strokeWidth={3} />
+            </Animated.View>
           )}
         </LinearGradient>
       </TouchableOpacity>
@@ -229,34 +239,8 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: spacing.xl,
+    paddingTop: 80,
     paddingBottom: 40,
-  },
-  header: {
-    alignItems: 'center',
-    marginBottom: spacing.xl,
-    marginTop: spacing.lg,
-  },
-  iconBadge: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: colors.vermilion,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing.lg,
-    ...shadows.vermilionGlow,
-  },
-  question: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: colors.textPrimary,
-    textAlign: 'center',
-    lineHeight: 32,
-  },
-  questionPinyin: {
-    fontSize: 15,
-    color: colors.textSecondary,
-    marginTop: spacing.sm,
   },
   optionsContainer: {
     gap: spacing.md,
@@ -264,45 +248,50 @@ const styles = StyleSheet.create({
   },
   optionCard: {
     padding: spacing.lg,
+    paddingVertical: spacing.lg + 2,
     borderRadius: borderRadius.xl,
-    borderWidth: 1,
+    borderWidth: 1.5,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 64,
+    minHeight: 68,
     ...shadows.sm,
   },
   optionText: {
-    fontSize: 17,
+    fontSize: 18,
     fontWeight: '600',
     flex: 1,
   },
   iconCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(255,255,255,0.25)',
     alignItems: 'center',
     justifyContent: 'center',
     marginLeft: spacing.md,
   },
+  iconCircleWrong: {
+    backgroundColor: 'rgba(220,38,38,0.1)',
+  },
   explanationCard: {
-    backgroundColor: colors.surfaceSecondary,
+    backgroundColor: '#F0FDF4',
     padding: spacing.lg,
     borderRadius: borderRadius.xl,
-    borderLeftWidth: 4,
-    borderLeftColor: colors.jade,
+    borderWidth: 1,
+    borderColor: colors.jade + '30',
     marginBottom: spacing.lg,
   },
   explanationTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: colors.textPrimary,
-    marginBottom: spacing.xs,
-  },
-  correctAnswerText: {
-    fontSize: 22,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.jade,
+    marginBottom: spacing.sm,
+  },
+  correctAnswerText: {
+    fontSize: 24,
+    fontWeight: '700',
+    color: colors.textPrimary,
     marginBottom: spacing.sm,
   },
   explanationText: {

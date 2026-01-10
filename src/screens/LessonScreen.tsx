@@ -2,18 +2,19 @@
  * LessonScreen
  *
  * Main screen for displaying and navigating through a lesson.
- * Loads lesson data and renders blocks through LessonRenderer.
+ * Uses content compiler to enrich blocks and preload audio before rendering.
  */
 
-import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ActivityIndicator, TouchableOpacity } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RefreshCw, ArrowLeft } from 'lucide-react-native';
 import { LessonRenderer } from '../components/lesson/LessonRenderer';
 import { LessonBackground } from '../components/lesson/LessonBackground';
+import { LessonLoadingScreen } from '../components/lesson/LessonLoadingScreen';
 import { useLessonContext } from '../context/LessonContext';
+import { useCompiledLesson } from '../services/content-compiler';
 import { colors, spacing, shadows } from '../theme';
-import type { LessonData } from '../types/lesson';
 
 interface LessonScreenProps {
   lessonId: string;
@@ -21,52 +22,45 @@ interface LessonScreenProps {
   onExit: () => void;
 }
 
+const MIN_LOADING_TIME = 1500; // Minimum time to show loading screen (ms)
+
 export default function LessonScreen({ lessonId, hskLevel = 1, onExit }: LessonScreenProps) {
   const insets = useSafeAreaInsets();
-  const { curriculum, isLoading, error, loadCurriculum, getLessonById } = useLessonContext();
-  const [lesson, setLesson] = useState<LessonData | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const { loadCurriculum } = useLessonContext();
+  const [minTimeElapsed, setMinTimeElapsed] = useState(false);
 
-  // Load curriculum if not already loaded
+  // Use compiled lesson with enrichment and audio preloading
+  const { lesson, isCompiling, error } = useCompiledLesson(lessonId, {
+    hskLevel,
+  });
+
+  // Ensure skeleton shows for minimum time to prevent flash
   useEffect(() => {
-    if (!curriculum || curriculum.hskLevel !== hskLevel) {
-      loadCurriculum(hskLevel);
-    }
-  }, [curriculum, hskLevel, loadCurriculum]);
+    const timer = setTimeout(() => {
+      setMinTimeElapsed(true);
+    }, MIN_LOADING_TIME);
 
-  // Get lesson once curriculum is loaded
-  useEffect(() => {
-    if (curriculum && !isLoading) {
-      const lessonData = getLessonById(lessonId);
-      if (lessonData) {
-        setLesson(lessonData);
-        setLoadError(null);
-        console.log('[LessonScreen] Lesson loaded:', lessonData.title, '- Blocks:', lessonData.blocks.length);
-      } else {
-        setLoadError(`Lesson not found: ${lessonId}`);
-      }
-    }
-  }, [curriculum, isLoading, lessonId, getLessonById]);
+    return () => clearTimeout(timer);
+  }, []);
 
-  // Loading state
-  if (isLoading || (!lesson && !loadError && !error)) {
+  // Loading state - show skeleton (wait for both compilation AND minimum time)
+  const isLoading = isCompiling || (!lesson && !error) || !minTimeElapsed;
+
+  if (isLoading && !error) {
     return (
       <LessonBackground>
-        <View style={[styles.centerContainer, { paddingTop: insets.top }]}>
-          <ActivityIndicator size="large" color={colors.vermilion} />
-          <Text style={styles.loadingText}>Loading lesson...</Text>
-        </View>
+        <LessonLoadingScreen />
       </LessonBackground>
     );
   }
 
   // Error state
-  if (error || loadError) {
+  if (error) {
     return (
       <LessonBackground>
         <View style={[styles.centerContainer, { paddingTop: insets.top }]}>
           <Text style={styles.errorTitle}>Unable to Load</Text>
-          <Text style={styles.errorMessage}>{error || loadError}</Text>
+          <Text style={styles.errorMessage}>{error}</Text>
           <View style={styles.errorButtons}>
             <TouchableOpacity style={styles.retryButton} onPress={() => loadCurriculum(hskLevel)}>
               <RefreshCw size={18} color="#FFFFFF" />
@@ -82,14 +76,17 @@ export default function LessonScreen({ lessonId, hskLevel = 1, onExit }: LessonS
     );
   }
 
-  // Render lesson
+  // Render lesson with compiled content
   if (lesson) {
     return (
       <LessonRenderer
         lesson={lesson}
         onExit={onExit}
         onComplete={() => {
-          console.log('[LessonScreen] Lesson completed!');
+          console.log('[LessonScreen] Lesson completed!', {
+            id: lesson.id,
+            audioStats: lesson.audioStats,
+          });
         }}
       />
     );
@@ -104,11 +101,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     padding: spacing.xl,
-  },
-  loadingText: {
-    marginTop: spacing.lg,
-    fontSize: 16,
-    color: colors.textSecondary,
   },
   errorTitle: {
     fontSize: 24,

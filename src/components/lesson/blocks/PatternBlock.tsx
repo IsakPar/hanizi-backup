@@ -9,18 +9,27 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-nati
 import { Volume2, Layers } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlockFooter } from '../BlockFooter';
+import { useAudio } from '../../../services/audio';
 import { PatternBlockContent } from '../../../types/lesson';
 import { colors, spacing, borderRadius, shadows, typography } from '../../../theme';
+import { LessonSettingsState } from '../LessonSettings';
 
 interface PatternBlockProps {
   data: PatternBlockContent;
   onNext: () => void;
   onBack?: () => void;
+  settings?: LessonSettingsState;
 }
 
-export function PatternBlock({ data, onNext, onBack }: PatternBlockProps) {
+export function PatternBlock({ data, onNext, onBack, settings }: PatternBlockProps) {
+  const showPinyin = settings?.showPinyin ?? true;
   const { content } = data;
   const [activeExample, setActiveExample] = useState(0);
+  const { playFromPath } = useAudio();
+
+  const handlePlayExampleAudio = (audioUrl: string) => {
+    playFromPath(audioUrl);
+  };
 
   return (
     <View style={styles.container}>
@@ -49,30 +58,7 @@ export function PatternBlock({ data, onNext, onBack }: PatternBlockProps) {
         <View style={styles.examplesSection}>
           <Text style={styles.examplesLabel}>Examples</Text>
 
-          {/* Example tabs */}
-          <View style={styles.exampleTabs}>
-            {content.examples.map((_, index) => (
-              <TouchableOpacity
-                key={index}
-                style={[
-                  styles.exampleTab,
-                  activeExample === index && styles.exampleTabActive,
-                ]}
-                onPress={() => setActiveExample(index)}
-              >
-                <Text
-                  style={[
-                    styles.exampleTabText,
-                    activeExample === index && styles.exampleTabTextActive,
-                  ]}
-                >
-                  {index + 1}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-
-          {/* Active example */}
+          {/* Active example card */}
           {content.examples[activeExample] && (
             <LinearGradient
               colors={['#FFFFFF', '#FAFAF9']}
@@ -81,20 +67,56 @@ export function PatternBlock({ data, onNext, onBack }: PatternBlockProps) {
               <Text style={styles.exampleHanzi}>
                 {content.examples[activeExample].hanzi}
               </Text>
-              <Text style={styles.examplePinyin}>
-                {content.examples[activeExample].pinyin}
-              </Text>
+              {showPinyin && content.examples[activeExample].pinyin && (
+                <Text style={styles.examplePinyin}>
+                  {content.examples[activeExample].pinyin}
+                </Text>
+              )}
               <View style={styles.exampleDivider} />
               <Text style={styles.exampleTranslation}>
                 {content.examples[activeExample].translation}
               </Text>
 
               {content.examples[activeExample].audioUrl && (
-                <TouchableOpacity style={styles.audioButton}>
+                <TouchableOpacity
+                  style={styles.audioButton}
+                  onPress={() => handlePlayExampleAudio(content.examples[activeExample].audioUrl!)}
+                >
                   <Volume2 size={20} color={colors.vermilion} />
                 </TouchableOpacity>
               )}
             </LinearGradient>
+          )}
+
+          {/* Example tabs - below card */}
+          {content.examples.length > 1 && (
+            <View style={styles.exampleTabsContainer}>
+              <View style={styles.exampleTabs}>
+                {content.examples.map((_, index) => (
+                  <TouchableOpacity
+                    key={index}
+                    style={[
+                      styles.exampleTab,
+                      activeExample === index && styles.exampleTabActive,
+                    ]}
+                    onPress={() => setActiveExample(index)}
+                    activeOpacity={0.7}
+                  >
+                    <Text
+                      style={[
+                        styles.exampleTabText,
+                        activeExample === index && styles.exampleTabTextActive,
+                      ]}
+                    >
+                      {index + 1}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <Text style={styles.exampleCounter}>
+                Example {activeExample + 1} of {content.examples.length}
+              </Text>
+            </View>
           )}
         </View>
       </ScrollView>
@@ -158,29 +180,43 @@ const styles = StyleSheet.create({
     ...typography.captionSmall,
     marginBottom: spacing.md,
   },
+  exampleTabsContainer: {
+    alignItems: 'center',
+    marginTop: spacing.lg,
+    gap: spacing.sm,
+  },
   exampleTabs: {
     flexDirection: 'row',
-    gap: spacing.sm,
-    marginBottom: spacing.lg,
+    gap: spacing.md,
+    backgroundColor: colors.surfaceSecondary,
+    padding: spacing.sm,
+    borderRadius: borderRadius.full,
   },
   exampleTab: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.surfaceTertiary,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: 'transparent',
   },
   exampleTabActive: {
     backgroundColor: colors.vermilion,
+    borderColor: colors.vermilion,
   },
   exampleTabText: {
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: 16,
+    fontWeight: '700',
     color: colors.textSecondary,
   },
   exampleTabTextActive: {
     color: '#FFFFFF',
+  },
+  exampleCounter: {
+    ...typography.caption,
+    color: colors.textTertiary,
   },
   exampleCard: {
     borderRadius: borderRadius.xl,

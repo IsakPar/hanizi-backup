@@ -2,64 +2,73 @@
  * BuildSentenceBlock
  *
  * Fill in the blank with the correct word option.
+ * Uses enriched word data for pinyin display.
  */
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
-import Animated, { FadeInDown, FadeIn } from 'react-native-reanimated';
+import Animated, { FadeInDown, FadeIn, Easing } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { PenTool, Check, ArrowRight } from 'lucide-react-native';
-import * as Haptics from 'expo-haptics';
 import { BuildSentenceBlockContent, BlockResult } from '../../../types/lesson';
-import { colors, spacing, borderRadius, shadows, typography } from '../../../theme';
+import { colors, spacing, borderRadius, shadows } from '../../../theme';
+import { LessonSettingsState } from '../LessonSettings';
+import { useExerciseState, BlockHeader, WordChip } from './shared';
+
+interface EnrichedWord {
+  hanzi: string;
+  pinyin?: string;
+}
 
 interface BuildSentenceBlockProps {
   data: BuildSentenceBlockContent;
   onNext: (result?: BlockResult) => void;
+  settings?: LessonSettingsState;
 }
 
-export function BuildSentenceBlock({ data, onNext }: BuildSentenceBlockProps) {
+export function BuildSentenceBlock({ data, onNext, settings }: BuildSentenceBlockProps) {
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
-  const [isCorrect, setIsCorrect] = useState(false);
-  const [isWrong, setIsWrong] = useState(false);
-  const [attempts, setAttempts] = useState(0);
-  const [startTime] = useState(Date.now());
 
-  const handleSelectOption = (option: string) => {
+  const { isCorrect, isWrong, attempts, markCorrect, markWrong, submitResult } =
+    useExerciseState({ onNext });
+
+  const showPinyin = settings?.showPinyin ?? true;
+
+  // Build enriched options from optionsEnriched or raw options
+  const enrichedOptions = useMemo((): EnrichedWord[] => {
+    if (data.optionsEnriched?.length) {
+      return data.optionsEnriched;
+    }
+    return data.options.map(o => ({ hanzi: o }));
+  }, [data.options, data.optionsEnriched]);
+
+  // Shuffle options but keep them stable
+  const [shuffledOptions] = useState(() =>
+    [...enrichedOptions].sort(() => Math.random() - 0.5)
+  );
+
+  // Get pinyin for the selected option
+  const getSelectedPinyin = (): string | undefined => {
+    if (!selectedOption) return undefined;
+    const enriched = enrichedOptions.find(o => o.hanzi === selectedOption);
+    return enriched?.pinyin;
+  };
+
+  const handleSelectOption = (option: EnrichedWord) => {
     if (isCorrect) return;
 
-    setSelectedOption(option);
-    setAttempts(attempts + 1);
+    setSelectedOption(option.hanzi);
 
-    if (option === data.correctAnswer) {
-      setIsCorrect(true);
-      setIsWrong(false);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      setTimeout(() => {
-        onNext({
-          correct: true,
-          durationMs: Date.now() - startTime,
-          attempts: attempts + 1,
-        });
-      }, 1200);
+    if (option.hanzi === data.correctAnswer) {
+      markCorrect();
     } else {
-      setIsWrong(true);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      markWrong();
     }
   };
 
   const handleContinue = () => {
-    onNext({
-      correct: false,
-      durationMs: Date.now() - startTime,
-      attempts,
-    });
+    submitResult(false);
   };
-
-  // Shuffle options but keep them stable
-  const [shuffledOptions] = useState(() =>
-    [...data.options].sort(() => Math.random() - 0.5)
-  );
 
   return (
     <View style={styles.container}>
@@ -67,73 +76,77 @@ export function BuildSentenceBlock({ data, onNext }: BuildSentenceBlockProps) {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Header */}
-        <View style={styles.header}>
-          <View style={styles.iconBadge}>
-            <PenTool size={24} color="#FFFFFF" />
-          </View>
-          <Text style={styles.instruction}>{data.english}</Text>
-        </View>
+        <BlockHeader
+          icon={<PenTool size={16} color={colors.vermilion} />}
+          label="Complete the sentence"
+          instruction={data.english}
+        />
 
         {/* Sentence with blank */}
         <View style={styles.sentenceCard}>
           <View style={styles.sentenceRow}>
-            {data.sentenceParts.map((part, index) => (
-              <React.Fragment key={index}>
-                {part && <Text style={styles.sentencePart}>{part}</Text>}
-                {index < data.sentenceParts.length - 1 && (
-                  <View style={[
-                    styles.blankContainer,
-                    selectedOption && styles.blankFilled,
-                    isCorrect && styles.blankCorrect,
-                    isWrong && styles.blankWrong,
-                  ]}>
-                    <Text style={[
-                      styles.blankText,
-                      selectedOption && styles.blankTextFilled,
-                    ]}>
-                      {selectedOption || '___'}
-                    </Text>
+            {data.sentenceParts.map((part, index) => {
+              const elements = [];
+              
+              if (part) {
+                elements.push(
+                  <Text key={`part-${index}`} style={styles.sentencePart}>{part}</Text>
+                );
+              }
+              
+              if (index < data.sentenceParts.length - 1) {
+                elements.push(
+                  <View 
+                    key={`blank-${index}`}
+                    style={[
+                      styles.blankContainer,
+                      selectedOption && styles.blankFilled,
+                      isCorrect && styles.blankCorrect,
+                      isWrong && styles.blankWrong,
+                    ]}
+                  >
+                    <View style={styles.blankContent}>
+                      <Text style={[
+                        styles.blankText,
+                        selectedOption && styles.blankTextFilled,
+                        isCorrect && styles.blankTextCorrect,
+                      ]}>
+                        {selectedOption || '___'}
+                      </Text>
+                      {showPinyin && selectedOption && getSelectedPinyin() && (
+                        <Text style={styles.blankPinyin}>{getSelectedPinyin()}</Text>
+                      )}
+                    </View>
                   </View>
-                )}
-              </React.Fragment>
-            ))}
+                );
+              }
+              
+              return elements;
+            })}
           </View>
         </View>
 
-        {/* Options */}
+        {/* Options using WordChip */}
         <View style={styles.optionsContainer}>
           {shuffledOptions.map((option, index) => {
-            const isSelected = selectedOption === option;
+            const isSelected = selectedOption === option.hanzi;
             const isThisCorrect = isCorrect && isSelected;
             const isThisWrong = isWrong && isSelected;
 
             return (
               <Animated.View
-                key={option}
-                entering={FadeInDown.delay(index * 80).springify()}
+                key={`${option.hanzi}-${index}`}
+                entering={FadeInDown.delay(index * 80).duration(300).easing(Easing.out(Easing.cubic))}
               >
-                <TouchableOpacity
-                  style={[
-                    styles.optionButton,
-                    isThisCorrect && styles.optionCorrect,
-                    isThisWrong && styles.optionWrong,
-                    isCorrect && !isSelected && styles.optionDisabled,
-                  ]}
+                <WordChip
+                  hanzi={option.hanzi}
+                  pinyin={option.pinyin}
+                  showPinyin={showPinyin}
+                  variant={isThisCorrect ? 'correct' : isThisWrong ? 'wrong' : 'default'}
                   onPress={() => handleSelectOption(option)}
                   disabled={isCorrect}
-                  activeOpacity={0.7}
-                >
-                  <Text style={[
-                    styles.optionText,
-                    (isThisCorrect || isThisWrong) && styles.optionTextWhite,
-                  ]}>
-                    {option}
-                  </Text>
-                  {isThisCorrect && (
-                    <Check size={20} color="#FFFFFF" />
-                  )}
-                </TouchableOpacity>
+                  size="large"
+                />
               </Animated.View>
             );
           })}
@@ -141,7 +154,7 @@ export function BuildSentenceBlock({ data, onNext }: BuildSentenceBlockProps) {
 
         {/* Success message */}
         {isCorrect && (
-          <Animated.View entering={FadeIn} style={styles.successMessage}>
+          <Animated.View entering={FadeIn.duration(200)} style={styles.successMessage}>
             <Check size={24} color={colors.jade} />
             <Text style={styles.successText}>Correct!</Text>
           </Animated.View>
@@ -149,7 +162,7 @@ export function BuildSentenceBlock({ data, onNext }: BuildSentenceBlockProps) {
 
         {/* Continue after too many wrong attempts */}
         {isWrong && attempts >= 3 && !isCorrect && (
-          <Animated.View entering={FadeIn} style={styles.hintSection}>
+          <Animated.View entering={FadeIn.duration(200)} style={styles.hintSection}>
             <Text style={styles.hintText}>
               The correct answer is: <Text style={styles.hintAnswer}>{data.correctAnswer}</Text>
             </Text>
@@ -175,28 +188,8 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: spacing.xl,
+    paddingTop: 80,
     paddingBottom: 40,
-  },
-  header: {
-    alignItems: 'center',
-    marginBottom: spacing.xl,
-    marginTop: spacing.lg,
-  },
-  iconBadge: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: colors.jade,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing.lg,
-    ...shadows.jadeGlow,
-  },
-  instruction: {
-    fontSize: 18,
-    fontWeight: '500',
-    color: colors.textSecondary,
-    textAlign: 'center',
   },
   sentenceCard: {
     backgroundColor: colors.surface,
@@ -236,6 +229,9 @@ const styles = StyleSheet.create({
   blankWrong: {
     borderBottomColor: colors.vermilion,
   },
+  blankContent: {
+    alignItems: 'center',
+  },
   blankText: {
     fontSize: 26,
     fontWeight: '400',
@@ -245,43 +241,21 @@ const styles = StyleSheet.create({
     color: colors.vermilion,
     fontWeight: '500',
   },
+  blankTextCorrect: {
+    color: colors.jade,
+  },
+  blankPinyin: {
+    fontSize: 12,
+    color: colors.textTertiary,
+    marginTop: 2,
+  },
   optionsContainer: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.md,
     justifyContent: 'center',
-    marginBottom: spacing.xl,
-  },
-  optionButton: {
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    backgroundColor: colors.surface,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.lg,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    ...shadows.sm,
-  },
-  optionCorrect: {
-    backgroundColor: colors.jade,
-    borderColor: colors.jade,
-  },
-  optionWrong: {
-    backgroundColor: colors.vermilion,
-    borderColor: colors.vermilion,
-  },
-  optionDisabled: {
-    opacity: 0.5,
-  },
-  optionText: {
-    fontSize: 20,
-    fontWeight: '600',
-    color: colors.textPrimary,
-  },
-  optionTextWhite: {
-    color: '#FFFFFF',
+    marginBottom: spacing.xl,
   },
   successMessage: {
     flexDirection: 'row',

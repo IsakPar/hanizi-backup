@@ -35,7 +35,7 @@ export {
 } from './schedules';
 
 // Target metadata
-export { getMeta, saveMeta, bulkSaveMeta, getAllMetas } from './metas';
+export { getMeta, saveMeta, bulkSaveMeta, getAllMetas, updateMetaGap } from './metas';
 
 // User position
 export { getPosition, savePosition } from './position';

@@ -6,10 +6,11 @@
 
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
-import Animated, { FadeInDown, FadeIn } from 'react-native-reanimated';
+import Animated, { FadeInDown, FadeIn, Easing } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Languages, Check, ArrowRight, Volume2 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
+import { useAudio } from '../../../services/audio';
 import { TranslationBlockContent, BlockResult } from '../../../types/lesson';
 import { colors, spacing, borderRadius, shadows, typography } from '../../../theme';
 
@@ -26,7 +27,14 @@ export function TranslationBlock({ data, onNext }: TranslationBlockProps) {
   const [attempts, setAttempts] = useState(0);
   const [startTime] = useState(Date.now());
 
+  const { playFromPath } = useAudio();
   const correctAnswer = data.correctAnswer || data.correctTarget;
+
+  const handlePlayAudio = () => {
+    if (data.audioUrl) {
+      playFromPath(data.audioUrl);
+    }
+  };
 
   const [shuffledOptions] = useState(() =>
     [...data.options].sort(() => Math.random() - 0.5)
@@ -82,7 +90,7 @@ export function TranslationBlock({ data, onNext }: TranslationBlockProps) {
         <View style={styles.sourceCard}>
           <Text style={styles.sourceText}>{data.sourceSentence}</Text>
           {data.audioUrl && (
-            <TouchableOpacity style={styles.audioButton}>
+            <TouchableOpacity style={styles.audioButton} onPress={handlePlayAudio}>
               <Volume2 size={20} color={colors.textSecondary} />
             </TouchableOpacity>
           )}
@@ -98,7 +106,7 @@ export function TranslationBlock({ data, onNext }: TranslationBlockProps) {
             return (
               <Animated.View
                 key={option}
-                entering={FadeInDown.delay(index * 80).springify()}
+                entering={FadeInDown.delay(index * 80).duration(300).easing(Easing.out(Easing.cubic))}
               >
                 <TouchableOpacity
                   style={[

@@ -23,28 +23,43 @@ import {
 /**
  * Compute behavioral metric for a target (0-100)
  * Higher = stronger retention
+ *
+ * @param records - Practice records for this target
+ * @param t - Current timestamp
+ * @param decayRate - Personalized decay rate multiplier (default 1.0)
+ *                    Higher = slower decay (word sticks better)
+ *                    Lower = faster decay (word fades faster)
  */
 export function computeMetric(
   records: TrackingRecord[],
-  t: number
+  t: number,
+  decayRate: number = 1.0
 ): number {
   if (!records.length) return 0;
-  
+
   // Sort by recency, cap at limit
   const sorted = [...records].sort((a, b) => b.ts - a.ts).slice(0, K.ME);
-  
-  let ws = 0, tw = 0;
-  
+
+  // Personalized lambda: higher decayRate = slower decay
+  // e.g., decayRate=2.0 → effective half-life is 14 days instead of 7
+  const personalizedLambda = K.L / Math.max(0.5, Math.min(2.5, decayRate));
+
+  let ws = 0,
+    tw = 0;
+
   for (const rec of sorted) {
     const age = t - rec.ts;
-    const tw1 = Math.exp(-K.L * age);
-    const tw2 = rec.w || 1;
+    const tw1 = Math.exp(-personalizedLambda * age);
+    // Use nullish coalescing - 0 weight should mean "doesn't count"
+    const tw2 = rec.w ?? 1;
+    // Skip events with zero weight
+    if (tw2 === 0) continue;
     const cw = tw1 * tw2;
-    
+
     ws += (rec.r ? 1 : 0) * cw;
     tw += cw;
   }
-  
+
   return tw > 0 ? (ws / tw) * 100 : 0;
 }
 
@@ -70,6 +85,11 @@ export function initSchedule(
     nd: t,
     cs: 0,
     ut: t,
+    // Confidence tracking defaults
+    cf: K.CFD,
+    fp: 0,
+    fn: 0,
+    dr: K.DRD,
   };
 }
 
@@ -144,29 +164,80 @@ export function updateScheduleWithQuality(
 // PRIORITY COMPUTATION
 // ═══════════════════════════════════════════════════════════════════════════
 
+/** Configuration for mastery assumptions */
+const MASTERY = {
+  /** Level difference for full mastery assumption */
+  fullyMasteredLevelDiff: 2,
+  /** Boost for near-mastered words */
+  nearMasteredBoost: 0.75,
+  /** Review threshold for normal words */
+  reviewThreshold: 70,
+  /** Review threshold for near-mastered words */
+  nearMasteredReviewThreshold: 80,
+} as const;
+
 /**
  * Compute priority score for queue ordering
- * Returns null if target should be excluded (gated)
+ * Returns null if target should be excluded (gated or mastered)
+ *
+ * @param metric - Raw metric for the target
+ * @param meta - Target metadata (includes gap flag)
+ * @param pos - User's curriculum position
+ * @param schedule - Schedule state (for confidence/decay rate)
  */
 export function computePriority(
   metric: number,
   meta: TargetMeta,
-  pos: UserPosition
+  pos: UserPosition,
+  schedule?: ScheduleState
 ): number | null {
   // Gate: future curriculum position
   if (meta.pi > pos.cp) return null;
-  
-  // Gate: beyond I+1 level
+
+  // Gate: beyond I+1 level (can't learn ahead)
   const ld = meta.lv - pos.cl;
   if (ld > 1) return null;
-  
+
+  // === HSK MASTERY ASSUMPTIONS ===
+
+  // If word has a gap, always include (gap override)
+  const hasGap = meta.gap ?? false;
+
+  if (!hasGap) {
+    // 2+ levels below: Fully mastered, exclude from queue
+    if (pos.cl - meta.lv >= MASTERY.fullyMasteredLevelDiff) {
+      return null;
+    }
+
+    // 1 level below: Near mastered, apply boost and higher threshold
+    if (pos.cl - meta.lv === 1) {
+      const boostedMetric = Math.min(
+        100,
+        metric + (100 - metric) * MASTERY.nearMasteredBoost
+      );
+      // Only include if still below near-mastered threshold
+      if (boostedMetric >= MASTERY.nearMasteredReviewThreshold) {
+        return null;
+      }
+      // Use boosted metric for priority calculation
+      metric = boostedMetric;
+    }
+  }
+
+  // Apply confidence adjustment if schedule provided
+  if (schedule) {
+    const confidence = schedule.cf ?? K.CFD;
+    const NEUTRAL = 50;
+    metric = metric * confidence + NEUTRAL * (1 - confidence);
+  }
+
   // Base: inverse of metric
   const base = 100 - metric;
-  
+
   // Level weight (lookup with offset)
   const lIdx = Math.max(0, Math.min(ld + 2, K.LW.length - 1));
   const lw = K.LW[lIdx];
-  
+
   // Freshness weight
   const pa = pos.cp - meta.pi;
   let fw: number;
@@ -179,14 +250,19 @@ export function computePriority(
   } else {
     fw = K.FW[3];
   }
-  
+
   let score = base * lw * fw;
-  
+
   // Critical floor
   if (meta.cr) {
     score = Math.max(score, K.CF);
   }
-  
+
+  // Gap words get priority boost
+  if (hasGap) {
+    score = Math.max(score, K.CF * 2);
+  }
+
   return score;
 }
 
@@ -196,6 +272,7 @@ export function computePriority(
 
 /**
  * Build study queue from eligible items
+ * Now respects HSK mastery assumptions and gap detection.
  */
 export function buildQueue(
   schedules: ScheduleState[],
@@ -205,54 +282,78 @@ export function buildQueue(
   t: number,
   max: number = 20
 ): QueueItem[] {
-  const queue: QueueItem[] = [];
+  // Build schedule lookup for confidence data
+  const scheduleMap = new Map(schedules.map(s => [s.tid, s]));
+
+  const dueQueue: QueueItem[] = [];
+  const gapQueue: QueueItem[] = [];
   const seen = new Set<string>();
-  
-  // Primary: due items
+
+  // Primary: due items (separate gap words for priority)
   for (const sch of schedules) {
     if (t < sch.nd) continue;
-    
+
     const m = metrics.get(sch.tid) ?? 100;
     const meta = metas.get(sch.tid);
     if (!meta) continue;
-    
-    const sc = computePriority(m, meta, pos);
+
+    const sc = computePriority(m, meta, pos, sch);
     if (sc === null) continue;
-    
-    queue.push({ tid: sch.tid, sc });
+
+    // Gap words go to separate priority queue
+    if (meta.gap) {
+      gapQueue.push({ tid: sch.tid, sc });
+    } else {
+      dueQueue.push({ tid: sch.tid, sc });
+    }
     seen.add(sch.tid);
   }
-  
-  // Sort primary by score desc
-  queue.sort((a, b) => b.sc - a.sc);
-  
+
+  // Also check for gap words that might not be due yet
+  for (const [tid, meta] of metas) {
+    if (!meta.gap) continue;
+    if (seen.has(tid)) continue;
+
+    const sch = scheduleMap.get(tid);
+    const m = metrics.get(tid) ?? 0;
+    const sc = computePriority(m, meta, pos, sch);
+    if (sc === null) continue;
+
+    gapQueue.push({ tid, sc });
+    seen.add(tid);
+  }
+
+  // Sort queues by score desc
+  gapQueue.sort((a, b) => b.sc - a.sc);
+  dueQueue.sort((a, b) => b.sc - a.sc);
+
   // Rescue: almost due + weak
   const rescue: QueueItem[] = [];
-  
+
   for (const sch of schedules) {
     if (rescue.length >= K.RM) break;
-    
+
     const daysUntil = (sch.nd - t) / K.D;
     if (daysUntil <= 0 || daysUntil > K.RD) continue;
-    
+
     const m = metrics.get(sch.tid) ?? 100;
     if (m >= K.RT) continue;
-    
+
     if (seen.has(sch.tid)) continue;
-    
+
     const meta = metas.get(sch.tid);
     if (!meta) continue;
-    
-    const sc = computePriority(m, meta, pos);
+
+    const sc = computePriority(m, meta, pos, sch);
     if (sc === null) continue;
-    
+
     rescue.push({ tid: sch.tid, sc });
   }
-  
+
   rescue.sort((a, b) => b.sc - a.sc);
-  
-  // Combine and limit
-  return [...queue, ...rescue].slice(0, max);
+
+  // Combine: gaps first, then due, then rescue
+  return [...gapQueue, ...dueQueue, ...rescue].slice(0, max);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

@@ -19,6 +19,11 @@ function mapRowToSchedule(r: any): ScheduleState {
     nd: r.nd,
     cs: r.cs,
     ut: r.ut,
+    // Confidence tracking fields (with defaults for migration)
+    cf: r.cf ?? 0.5,
+    fp: r.fp ?? 0,
+    fn: r.fn ?? 0,
+    dr: r.dr ?? 1.0,
   };
 }
 
@@ -40,8 +45,21 @@ export async function getSchedule(uid: string, tid: string): Promise<ScheduleSta
 export async function saveSchedule(state: ScheduleState): Promise<void> {
   const d = getDb();
   await d.runAsync(
-    `INSERT OR REPLACE INTO ss (uid, tid, tt, iv, ef, nd, cs, ut) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [state.uid, state.tid, state.tt, state.iv, state.ef, state.nd, state.cs, state.ut]
+    `INSERT OR REPLACE INTO ss (uid, tid, tt, iv, ef, nd, cs, ut, cf, fp, fn, dr) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      state.uid,
+      state.tid,
+      state.tt,
+      state.iv,
+      state.ef,
+      state.nd,
+      state.cs,
+      state.ut,
+      state.cf ?? 0.5,
+      state.fp ?? 0,
+      state.fn ?? 0,
+      state.dr ?? 1.0,
+    ]
   );
 }
 
@@ -59,8 +77,21 @@ export async function batchSaveSchedules(states: ScheduleState[]): Promise<void>
   await d.withTransactionAsync(async () => {
     for (const state of states) {
       await d.runAsync(
-        `INSERT OR REPLACE INTO ss (uid, tid, tt, iv, ef, nd, cs, ut) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [state.uid, state.tid, state.tt, state.iv, state.ef, state.nd, state.cs, state.ut]
+        `INSERT OR REPLACE INTO ss (uid, tid, tt, iv, ef, nd, cs, ut, cf, fp, fn, dr) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          state.uid,
+          state.tid,
+          state.tt,
+          state.iv,
+          state.ef,
+          state.nd,
+          state.cs,
+          state.ut,
+          state.cf ?? 0.5,
+          state.fp ?? 0,
+          state.fn ?? 0,
+          state.dr ?? 1.0,
+        ]
       );
     }
   });

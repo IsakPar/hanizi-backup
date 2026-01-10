@@ -6,10 +6,11 @@
 
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
-import Animated, { FadeInDown, FadeIn } from 'react-native-reanimated';
+import Animated, { FadeInDown, FadeIn, Easing } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Headphones, Play, Check, ArrowRight } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
+import { useAudio } from '../../../services/audio';
 import { ListeningBlockContent, BlockResult } from '../../../types/lesson';
 import { colors, spacing, borderRadius, shadows, typography } from '../../../theme';
 
@@ -27,14 +28,17 @@ export function ListeningBlock({ data, onNext }: ListeningBlockProps) {
   const [startTime] = useState(Date.now());
   const [hasPlayed, setHasPlayed] = useState(false);
 
+  const { playFromPath } = useAudio();
+
   // Shuffle options
   const [shuffledOptions] = useState(() =>
     data.options ? [...data.options].sort(() => Math.random() - 0.5) : []
   );
 
   const handlePlay = () => {
-    // In a real app, this would play the audio
-    console.log('[ListeningBlock] Playing audio:', data.audioUrl);
+    if (data.audioUrl) {
+      playFromPath(data.audioUrl);
+    }
     setHasPlayed(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   };
@@ -157,7 +161,7 @@ export function ListeningBlock({ data, onNext }: ListeningBlockProps) {
               return (
                 <Animated.View
                   key={option}
-                  entering={FadeInDown.delay(index * 80).springify()}
+                  entering={FadeInDown.delay(index * 80).duration(300).easing(Easing.out(Easing.cubic))}
                 >
                   <TouchableOpacity
                     style={[

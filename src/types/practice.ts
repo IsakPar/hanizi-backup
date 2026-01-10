@@ -15,6 +15,8 @@ export interface McqResult {
   kind: 'mcq';
   attempts: number;  // 1 = first try, 2 = second try, etc. 4+ = failed
   durationMs: number;
+  /** The selected (wrong) answer - for confusion tracking */
+  selected?: string;
 }
 
 /** Typing practice result */

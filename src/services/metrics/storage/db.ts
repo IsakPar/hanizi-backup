@@ -40,6 +40,10 @@ export async function initStorage(): Promise<void> {
       nd INTEGER NOT NULL,
       cs INTEGER NOT NULL,
       ut INTEGER NOT NULL,
+      cf REAL DEFAULT 0.5,
+      fp INTEGER DEFAULT 0,
+      fn INTEGER DEFAULT 0,
+      dr REAL DEFAULT 1.0,
       PRIMARY KEY (uid, tid)
     );
 
@@ -50,7 +54,9 @@ export async function initStorage(): Promise<void> {
       lv INTEGER NOT NULL,
       pi INTEGER,
       cr INTEGER DEFAULT 0,
-      sa INTEGER NOT NULL
+      sa INTEGER NOT NULL,
+      gap INTEGER DEFAULT 0,
+      gc INTEGER DEFAULT 0
     );
 
     -- User position table
@@ -70,6 +76,16 @@ export async function initStorage(): Promise<void> {
       PRIMARY KEY (uid, tid, dt)
     );
 
+    -- Confusion pairs table (tracks MCQ mistakes)
+    CREATE TABLE IF NOT EXISTS confusion (
+      uid TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      confused_with_id TEXT NOT NULL,
+      count INTEGER DEFAULT 1,
+      last_occurred INTEGER NOT NULL,
+      PRIMARY KEY (uid, target_id, confused_with_id)
+    );
+
     -- Indexes
     CREATE INDEX IF NOT EXISTS idx_tr_ut ON tr(uid, tid);
     CREATE INDEX IF NOT EXISTS idx_tr_ts ON tr(ts);
@@ -78,6 +94,7 @@ export async function initStorage(): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_ss_nd ON ss(uid, nd);
     CREATE INDEX IF NOT EXISTS idx_tm_lv ON tm(lv);
     CREATE INDEX IF NOT EXISTS idx_pc_dt ON pc(dt);
+    CREATE INDEX IF NOT EXISTS idx_confusion_uid ON confusion(uid);
   `);
 }
 
@@ -109,5 +126,6 @@ export async function resetDatabase(): Promise<void> {
     DELETE FROM tm;
     DELETE FROM up;
     DELETE FROM pc;
+    DELETE FROM confusion;
   `);
 }

@@ -2,195 +2,193 @@
  * ScrambleBlock
  *
  * Reorder scrambled words to form the correct sentence.
+ * Uses enriched word data for pinyin display.
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
-import Animated, { FadeInDown, FadeIn, FadeOut } from 'react-native-reanimated';
+import Animated, { FadeInDown, FadeIn, Easing } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Shuffle, Check, ArrowRight, X } from 'lucide-react-native';
+import { Shuffle, Check, ArrowRight } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { ScrambleBlockContent, BlockResult } from '../../../types/lesson';
-import { colors, spacing, borderRadius, shadows, typography } from '../../../theme';
+import { colors, spacing, borderRadius, shadows } from '../../../theme';
+import { LessonSettingsState } from '../LessonSettings';
+import {
+  useExerciseState,
+  BlockHeader,
+  BlockBottomActions,
+  WordChip,
+  WordChipVariant,
+} from './shared';
+
+interface EnrichedWord {
+  hanzi: string;
+  pinyin?: string;
+}
 
 interface ScrambleBlockProps {
   data: ScrambleBlockContent;
   onNext: (result?: BlockResult) => void;
+  settings?: LessonSettingsState;
 }
 
-export function ScrambleBlock({ data, onNext }: ScrambleBlockProps) {
-  const [selectedOrder, setSelectedOrder] = useState<string[]>([]);
-  const [availableWords, setAvailableWords] = useState<string[]>(() =>
-    [...data.segments].sort(() => Math.random() - 0.5)
-  );
-  const [isCorrect, setIsCorrect] = useState(false);
-  const [isWrong, setIsWrong] = useState(false);
-  const [attempts, setAttempts] = useState(0);
-  const [startTime] = useState(Date.now());
+export function ScrambleBlock({ data, onNext, settings }: ScrambleBlockProps) {
+  const [selectedWords, setSelectedWords] = useState<EnrichedWord[]>([]);
+  const [availableWords, setAvailableWords] = useState<EnrichedWord[]>([]);
 
-  const handleWordTap = (word: string) => {
+  const { isCorrect, isWrong, attempts, markCorrect, markWrong, reset, submitResult } =
+    useExerciseState({ onNext });
+
+  const showPinyin = settings?.showPinyin ?? true;
+
+  // Build enriched words from segments or segmentsEnriched
+  const enrichedSegments = useMemo((): EnrichedWord[] => {
+    if (data.segmentsEnriched?.length) {
+      return data.segmentsEnriched;
+    }
+    return data.segments.map(s => ({ hanzi: s }));
+  }, [data.segments, data.segmentsEnriched]);
+
+  // Initialize available words (shuffled)
+  useEffect(() => {
+    const shuffled = [...enrichedSegments].sort(() => Math.random() - 0.5);
+    setAvailableWords(shuffled);
+    setSelectedWords([]);
+  }, [enrichedSegments]);
+
+  const handleSelectWord = (word: EnrichedWord, index: number) => {
     if (isCorrect) return;
-
-    // Move word from available to selected
-    setAvailableWords(availableWords.filter(w => w !== word));
-    const newOrder = [...selectedOrder, word];
-    setSelectedOrder(newOrder);
-    setIsWrong(false);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setSelectedWords([...selectedWords, word]);
+    setAvailableWords(availableWords.filter((_, i) => i !== index));
   };
 
   const handleRemoveWord = (index: number) => {
     if (isCorrect) return;
-
-    const word = selectedOrder[index];
-    setSelectedOrder(selectedOrder.filter((_, i) => i !== index));
-    setAvailableWords([...availableWords, word]);
-    setIsWrong(false);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    const word = selectedWords[index];
+    setAvailableWords([...availableWords, word]);
+    setSelectedWords(selectedWords.filter((_, i) => i !== index));
   };
 
   const handleCheck = () => {
-    setAttempts(attempts + 1);
-
-    const isOrderCorrect = selectedOrder.every((word, index) => word === data.correctOrder[index]);
+    const selectedHanzi = selectedWords.map(w => w.hanzi);
+    const isOrderCorrect = selectedHanzi.every((word, index) => word === data.correctOrder[index]);
 
     if (isOrderCorrect) {
-      setIsCorrect(true);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      setTimeout(() => {
-        onNext({
-          correct: true,
-          durationMs: Date.now() - startTime,
-          attempts: attempts + 1,
-        });
-      }, 1200);
+      markCorrect();
     } else {
-      setIsWrong(true);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      markWrong();
     }
   };
 
-  const handleContinue = () => {
-    onNext({
-      correct: false,
-      durationMs: Date.now() - startTime,
-      attempts,
-    });
+  const handleReset = () => {
+    reset();
+    const shuffled = [...enrichedSegments].sort(() => Math.random() - 0.5);
+    setAvailableWords(shuffled);
+    setSelectedWords([]);
   };
 
-  const canCheck = selectedOrder.length === data.segments.length;
+  const handleContinue = () => {
+    submitResult(false);
+  };
+
+  const canCheck = selectedWords.length === data.segments.length;
+
+  const getChipVariant = (): WordChipVariant => {
+    if (isCorrect) return 'correct';
+    if (isWrong) return 'wrong';
+    return 'selected';
+  };
+
+  const wordEnterAnimation = (index: number) =>
+    FadeInDown.delay(index * 50).duration(300).easing(Easing.out(Easing.cubic));
 
   return (
     <View style={styles.container}>
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Header */}
-        <View style={styles.header}>
-          <View style={styles.iconBadge}>
-            <Shuffle size={24} color="#FFFFFF" />
-          </View>
-          <Text style={styles.title}>Build the Sentence</Text>
-          <Text style={styles.instruction}>{data.english}</Text>
-        </View>
+      <View style={styles.content}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <BlockHeader
+            icon={<Shuffle size={16} color={colors.vermilion} />}
+            label="Build the sentence"
+            instruction={data.english}
+          />
 
-        {/* Answer Area */}
-        <View style={[
-          styles.answerArea,
-          isCorrect && styles.answerAreaCorrect,
-          isWrong && styles.answerAreaWrong,
-        ]}>
-          {selectedOrder.length === 0 ? (
-            <Text style={styles.placeholderText}>Tap words below to build the sentence</Text>
-          ) : (
-            <View style={styles.selectedWordsContainer}>
-              {selectedOrder.map((word, index) => (
-                <Animated.View
-                  key={`selected-${index}`}
-                  entering={FadeIn.duration(150)}
-                >
-                  <TouchableOpacity
-                    style={[
-                      styles.selectedWord,
-                      isCorrect && styles.selectedWordCorrect,
-                    ]}
-                    onPress={() => handleRemoveWord(index)}
+          {/* Answer Area */}
+          <View style={[
+            styles.answerArea,
+            isCorrect && styles.answerAreaCorrect,
+            isWrong && styles.answerAreaWrong,
+          ]}>
+            {selectedWords.length === 0 ? (
+              <Text style={styles.placeholderText}>Tap words below to build the sentence</Text>
+            ) : (
+              <View style={styles.selectedWordsContainer}>
+                {selectedWords.map((word, index) => (
+                  <WordChip
+                    key={`selected-${index}`}
+                    hanzi={word.hanzi}
+                    pinyin={word.pinyin}
+                    showPinyin={showPinyin}
+                    variant={getChipVariant()}
+                    onPress={() => !isCorrect && handleRemoveWord(index)}
                     disabled={isCorrect}
-                  >
-                    <Text style={[
-                      styles.selectedWordText,
-                      isCorrect && styles.selectedWordTextCorrect,
-                    ]}>
-                      {word}
-                    </Text>
-                    {!isCorrect && (
-                      <X size={14} color={colors.textTertiary} />
-                    )}
-                  </TouchableOpacity>
-                </Animated.View>
-              ))}
-            </View>
-          )}
-        </View>
+                  />
+                ))}
+              </View>
+            )}
+          </View>
 
-        {/* Available Words */}
-        <View style={styles.wordsContainer}>
-          {availableWords.map((word, index) => (
-            <Animated.View
-              key={word}
-              entering={FadeInDown.delay(index * 50).springify()}
-            >
-              <TouchableOpacity
-                style={styles.wordButton}
-                onPress={() => handleWordTap(word)}
-                activeOpacity={0.7}
+          {/* Available Words */}
+          <View style={styles.wordsContainer}>
+            {availableWords.map((word, index) => (
+              <Animated.View
+                key={`available-${word.hanzi}-${index}`}
+                entering={wordEnterAnimation(index)}
               >
-                <Text style={styles.wordText}>{word}</Text>
+                <WordChip
+                  hanzi={word.hanzi}
+                  pinyin={word.pinyin}
+                  showPinyin={showPinyin}
+                  onPress={() => handleSelectWord(word, index)}
+                />
+              </Animated.View>
+            ))}
+          </View>
+
+          {/* Show answer after 3 wrong attempts */}
+          {isWrong && attempts >= 3 && !isCorrect && (
+            <Animated.View entering={FadeIn.duration(200)} style={styles.hintSection}>
+              <Text style={styles.hintText}>
+                Correct order: <Text style={styles.hintAnswer}>{data.correctOrder.join('')}</Text>
+              </Text>
+              <TouchableOpacity onPress={handleContinue} style={styles.continueButton}>
+                <LinearGradient
+                  colors={[colors.gold, colors.goldLight]}
+                  style={styles.continueGradient}
+                >
+                  <Text style={styles.continueText}>Continue</Text>
+                  <ArrowRight size={20} color="#FFFFFF" />
+                </LinearGradient>
               </TouchableOpacity>
             </Animated.View>
-          ))}
-        </View>
+          )}
+        </ScrollView>
+      </View>
 
-        {/* Check Button */}
-        {canCheck && !isCorrect && (
-          <TouchableOpacity onPress={handleCheck} style={styles.checkButton}>
-            <LinearGradient
-              colors={[colors.jade, colors.jadeDark]}
-              style={styles.checkGradient}
-            >
-              <Text style={styles.checkText}>Check Answer</Text>
-              <Check size={20} color="#FFFFFF" />
-            </LinearGradient>
-          </TouchableOpacity>
-        )}
-
-        {/* Success message */}
-        {isCorrect && (
-          <Animated.View entering={FadeIn} style={styles.successMessage}>
-            <Check size={24} color={colors.jade} />
-            <Text style={styles.successText}>Perfect!</Text>
-          </Animated.View>
-        )}
-
-        {/* Show answer after 3 wrong attempts */}
-        {isWrong && attempts >= 3 && !isCorrect && (
-          <Animated.View entering={FadeIn} style={styles.hintSection}>
-            <Text style={styles.hintText}>
-              Correct order: <Text style={styles.hintAnswer}>{data.correctOrder.join('')}</Text>
-            </Text>
-            <TouchableOpacity onPress={handleContinue} style={styles.continueButton}>
-              <LinearGradient
-                colors={[colors.gold, colors.goldLight]}
-                style={styles.continueGradient}
-              >
-                <Text style={styles.continueText}>Continue</Text>
-                <ArrowRight size={20} color="#FFFFFF" />
-              </LinearGradient>
-            </TouchableOpacity>
-          </Animated.View>
-        )}
-      </ScrollView>
+      {/* Fixed Bottom Actions */}
+      <BlockBottomActions
+        canCheck={canCheck}
+        isCorrect={isCorrect}
+        showReset={selectedWords.length > 0}
+        onCheck={handleCheck}
+        onReset={handleReset}
+        placeholderText="Select words above to continue"
+      />
     </View>
   );
 }
@@ -199,33 +197,13 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
+  content: {
+    flex: 1,
+  },
   scrollContent: {
     padding: spacing.xl,
+    paddingTop: 80,
     paddingBottom: 40,
-  },
-  header: {
-    alignItems: 'center',
-    marginBottom: spacing.xl,
-    marginTop: spacing.lg,
-  },
-  iconBadge: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: colors.gold,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing.lg,
-    ...shadows.md,
-  },
-  title: {
-    ...typography.h2,
-    marginBottom: spacing.sm,
-  },
-  instruction: {
-    fontSize: 16,
-    color: colors.textSecondary,
-    textAlign: 'center',
   },
   answerArea: {
     backgroundColor: colors.surface,
@@ -258,78 +236,15 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: spacing.sm,
     justifyContent: 'center',
-  },
-  selectedWord: {
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs,
-    backgroundColor: colors.surfaceTertiary,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderRadius: borderRadius.md,
-  },
-  selectedWordCorrect: {
-    backgroundColor: colors.jade,
-  },
-  selectedWordText: {
-    fontSize: 20,
-    fontWeight: '500',
-    color: colors.textPrimary,
-  },
-  selectedWordTextCorrect: {
-    color: '#FFFFFF',
   },
   wordsContainer: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.sm,
     justifyContent: 'center',
+    alignItems: 'center',
     marginBottom: spacing.xl,
-  },
-  wordButton: {
-    backgroundColor: colors.surface,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.lg,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    ...shadows.sm,
-  },
-  wordText: {
-    fontSize: 20,
-    fontWeight: '500',
-    color: colors.textPrimary,
-  },
-  checkButton: {
-    marginBottom: spacing.lg,
-  },
-  checkGradient: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: spacing.lg,
-    borderRadius: borderRadius.full,
-    gap: spacing.sm,
-    ...shadows.md,
-  },
-  checkText: {
-    color: '#FFFFFF',
-    fontSize: 17,
-    fontWeight: '600',
-  },
-  successMessage: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
-    padding: spacing.md,
-    backgroundColor: colors.jadeSubtle,
-    borderRadius: borderRadius.lg,
-  },
-  successText: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: colors.jade,
   },
   hintSection: {
     alignItems: 'center',

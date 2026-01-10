@@ -9,23 +9,29 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-nati
 import { BookOpen, Volume2, Eye, EyeOff } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlockFooter } from '../BlockFooter';
+import { useAudio } from '../../../services/audio';
 import { ReadingBlockContent } from '../../../types/lesson';
 import { colors, spacing, borderRadius, shadows, typography } from '../../../theme';
+import { LessonSettingsState } from '../LessonSettings';
 
 interface ReadingBlockProps {
   data: ReadingBlockContent;
   onNext: () => void;
+  settings?: LessonSettingsState;
 }
 
-export function ReadingBlock({ data, onNext }: ReadingBlockProps) {
-  const [showPinyin, setShowPinyin] = useState(true);
+export function ReadingBlock({ data, onNext, settings }: ReadingBlockProps) {
+  const [showPinyin, setShowPinyin] = useState(settings?.showPinyin ?? true);
   const [showTranslation, setShowTranslation] = useState(false);
   const [activeParagraph, setActiveParagraph] = useState<number | null>(null);
+  const { playFromPath } = useAudio();
 
   const handlePlayParagraph = (index: number) => {
     setActiveParagraph(index);
-    // Audio playback would go here
-    console.log('[ReadingBlock] Play paragraph:', index);
+    const segment = data.segmentedContent?.[index];
+    if (segment?.audioUrl) {
+      playFromPath(segment.audioUrl);
+    }
   };
 
   return (

@@ -13,7 +13,7 @@ import {
   TouchableOpacity,
   Animated,
 } from 'react-native';
-import { Check, X, Volume2 } from 'lucide-react-native';
+import { Check, X, Volume2, Loader } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { PracticeWord, McqResult } from '../../../types/practice';
 import { colors, typography, spacing, borderRadius, shadows } from '../../../theme';
@@ -25,9 +25,18 @@ interface QuizModeProps {
   onResult: (result: McqResult) => void;
   showPinyin?: boolean;
   onPlayAudio: () => void;
+  isAudioPlaying?: boolean;
+  isAudioLoading?: boolean;
 }
 
-export function QuizMode({ word, onResult, showPinyin = true, onPlayAudio }: QuizModeProps) {
+export function QuizMode({
+  word,
+  onResult,
+  showPinyin = true,
+  onPlayAudio,
+  isAudioPlaying = false,
+  isAudioLoading = false,
+}: QuizModeProps) {
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [attempts, setAttempts] = useState(0);
   const [showResult, setShowResult] = useState(false);
@@ -97,6 +106,7 @@ export function QuizMode({ word, onResult, showPinyin = true, onPlayAudio }: Qui
             kind: 'mcq',
             attempts: newAttempts + 1, // 4 = failed
             durationMs,
+            selected: options[index], // Track wrong answer for confusion pairs
           });
         }, 1500);
       } else {
@@ -134,11 +144,22 @@ export function QuizMode({ word, onResult, showPinyin = true, onPlayAudio }: Qui
         >
           {/* Audio button */}
           <TouchableOpacity
-            style={styles.audioButton}
-            onPress={onPlayAudio}
+            style={[
+              styles.audioButton,
+              isAudioPlaying && styles.audioButtonActive,
+            ]}
+            onPress={() => !isAudioLoading && onPlayAudio()}
             activeOpacity={0.7}
+            disabled={isAudioLoading}
           >
-            <Volume2 size={20} color={colors.vermilion} />
+            {isAudioLoading ? (
+              <Loader size={20} color={colors.vermilion} />
+            ) : (
+              <Volume2
+                size={20}
+                color={isAudioPlaying ? '#FFFFFF' : colors.vermilion}
+              />
+            )}
           </TouchableOpacity>
 
           <Text style={styles.hanzi}>{word.hanzi}</Text>
@@ -229,6 +250,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     ...shadows.sm,
+  },
+  audioButtonActive: {
+    backgroundColor: colors.vermilion,
   },
   hanzi: {
     fontSize: 56,

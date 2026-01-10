@@ -84,6 +84,90 @@ export interface StreakInfo {
   lastActiveDate: string | null;
 }
 
+export interface MeaningfulInsights {
+  /** Words with demonstrated retention (metric >= 70) */
+  wordsMastered: number;
+  /** Words practiced but not yet mastered */
+  wordsInProgress: number;
+  /** % of practiced words that are stable or better (>= 50) */
+  retentionRate: number;
+  /** Accuracy from last 7 days (correct / total) */
+  recentAccuracy: number;
+  /** Total practice events in last 7 days */
+  recentEventCount: number;
+  /** Whether we have enough data to show insights */
+  hasEnoughData: boolean;
+}
+
+const DEFAULT_INSIGHTS: MeaningfulInsights = {
+  wordsMastered: 0,
+  wordsInProgress: 0,
+  retentionRate: 0,
+  recentAccuracy: 0,
+  recentEventCount: 0,
+  hasEnoughData: false,
+};
+
+export interface VocabVelocity {
+  wordsLearned: number;
+  wordsMastered: number;
+  wordsDeclined: number;
+  periodDays: number;
+}
+
+const DEFAULT_VELOCITY: VocabVelocity = {
+  wordsLearned: 0,
+  wordsMastered: 0,
+  wordsDeclined: 0,
+  periodDays: 7,
+};
+
+export interface SkillScores {
+  vocab: number;
+  grammar: number;
+  reading: number;
+  listening: number;
+  speaking: number;
+}
+
+const DEFAULT_SKILLS: SkillScores = {
+  vocab: 0,
+  grammar: 0,
+  reading: 0,
+  listening: 0,
+  speaking: 0,
+};
+
+export interface ConfusionPair {
+  targetId: string;
+  confusedWithId: string;
+  count: number;
+  lastOccurred: number;
+}
+
+export interface MasterySummary {
+  assumedMastered: number;
+  nearMastered: number;
+  currentLevel: number;
+  totalGaps: number;
+  gapWords: string[];
+}
+
+const DEFAULT_MASTERY_SUMMARY: MasterySummary = {
+  assumedMastered: 0,
+  nearMastered: 0,
+  currentLevel: 1,
+  totalGaps: 0,
+  gapWords: [],
+};
+
+// Re-export Monthly Wrapped types
+export type {
+  MonthlyStats,
+  MonthlyWrap,
+  MonthlyComparison,
+} from '../services/metrics/engine';
+
 interface MetricsContextValue {
   // State
   isReady: boolean;
@@ -93,6 +177,12 @@ interface MetricsContextValue {
   averageMetric: number;
   totalWordsLearned: number;
   streak: StreakInfo;
+  insights: MeaningfulInsights;
+
+  // NEW: Enhanced analytics
+  velocity: VocabVelocity;
+  skillScores: SkillScores;
+  confusionPairs: ConfusionPair[];
 
   // User position
   currentLevel: number;
@@ -107,6 +197,24 @@ interface MetricsContextValue {
   getWeakWords: (limit?: number, minStrength?: number) => string[];
   getQueue: (maxItems?: number) => Promise<QueueItem[]>;
   getVocabDistribution: () => { critical: string[]; weak: string[]; stable: string[]; strong: string[] };
+
+  // NEW: Fetch fresh data
+  getVelocity: (days?: number) => Promise<VocabVelocity>;
+  getSkills: (days?: number) => Promise<SkillScores>;
+  getConfusions: (limit?: number) => Promise<ConfusionPair[]>;
+
+  // NEW: Mastery + Gap Detection
+  masterySummary: MasterySummary;
+  getGapWords: () => string[];
+  getAtRiskWords: () => string[];
+  getMasterySummary: () => MasterySummary;
+  clearWordGap: (targetId: string) => Promise<void>;
+  getActivityHistory: (days?: number) => Promise<Engine.DailyActivity[]>;
+
+  // NEW: Monthly Wrapped
+  getMonthlyWrap: () => Promise<Engine.MonthlyWrap>;
+  getMonthStats: (month: string) => Promise<Engine.MonthlyStats>;
+  getActiveMonths: () => Promise<string[]>;
 
   // Position
   updatePosition: (level: number, lessonIndex: number) => Promise<void>;
@@ -140,7 +248,14 @@ function MetricsProviderInner({
   const [averageMetric, setAverageMetric] = useState(0);
   const [totalWordsLearned, setTotalWordsLearned] = useState(0);
   const [streak, setStreak] = useState<StreakInfo>({ current: 0, longest: 0, lastActiveDate: null });
+  const [insights, setInsights] = useState<MeaningfulInsights>(DEFAULT_INSIGHTS);
   const [position, setPosition] = useState({ level: 1, lessonIndex: 0 });
+
+  // NEW: Enhanced analytics state
+  const [velocity, setVelocity] = useState<VocabVelocity>(DEFAULT_VELOCITY);
+  const [skillScores, setSkillScores] = useState<SkillScores>(DEFAULT_SKILLS);
+  const [confusionPairs, setConfusionPairs] = useState<ConfusionPair[]>([]);
+  const [masterySummary, setMasterySummary] = useState<MasterySummary>(DEFAULT_MASTERY_SUMMARY);
 
   // Initialize engine
   useEffect(() => {
@@ -170,6 +285,24 @@ function MetricsProviderInner({
 
         const streakInfo = await Engine.getStreak();
         setStreak(streakInfo);
+
+        // Load meaningful insights
+        const insightsData = await Engine.getMeaningfulInsights();
+        setInsights(insightsData);
+
+        // Load enhanced analytics
+        const velocityData = await Engine.getVocabVelocity(7);
+        setVelocity(velocityData);
+
+        const skillsData = await Engine.getSkillScores(30);
+        setSkillScores(skillsData);
+
+        const confusionsData = await Engine.getConfusionPairs(10);
+        setConfusionPairs(confusionsData);
+
+        // Load mastery summary
+        const masterySummaryData = Engine.getMasterySummary();
+        setMasterySummary(masterySummaryData);
 
         setIsReady(true);
       } catch (err) {
@@ -204,6 +337,24 @@ function MetricsProviderInner({
 
       const streakInfo = await Engine.getStreak();
       setStreak(streakInfo);
+
+      // Refresh meaningful insights
+      const insightsData = await Engine.getMeaningfulInsights();
+      setInsights(insightsData);
+
+      // Refresh enhanced analytics
+      const velocityData = await Engine.getVocabVelocity(7);
+      setVelocity(velocityData);
+
+      const skillsData = await Engine.getSkillScores(30);
+      setSkillScores(skillsData);
+
+      const confusionsData = await Engine.getConfusionPairs(10);
+      setConfusionPairs(confusionsData);
+
+      // Refresh mastery summary
+      const masterySummaryData = Engine.getMasterySummary();
+      setMasterySummary(masterySummaryData);
     } catch (err) {
       if (__DEV__) {
         console.error('[MetricsContext] refreshStats error:', err);
@@ -303,6 +454,146 @@ function MetricsProviderInner({
     }
   }, []);
 
+  // NEW: On-demand fetchers for fresh data
+  const getVelocity = useCallback(async (days: number = 7): Promise<VocabVelocity> => {
+    if (!Engine.isEnabled()) return DEFAULT_VELOCITY;
+    try {
+      return await Engine.getVocabVelocity(days);
+    } catch (err) {
+      if (__DEV__) console.error('[MetricsContext] getVelocity error:', err);
+      return DEFAULT_VELOCITY;
+    }
+  }, []);
+
+  const getSkills = useCallback(async (days: number = 30): Promise<SkillScores> => {
+    if (!Engine.isEnabled()) return DEFAULT_SKILLS;
+    try {
+      return await Engine.getSkillScores(days);
+    } catch (err) {
+      if (__DEV__) console.error('[MetricsContext] getSkills error:', err);
+      return DEFAULT_SKILLS;
+    }
+  }, []);
+
+  const getConfusions = useCallback(async (limit: number = 10): Promise<ConfusionPair[]> => {
+    if (!Engine.isEnabled()) return [];
+    try {
+      return await Engine.getConfusionPairs(limit);
+    } catch (err) {
+      if (__DEV__) console.error('[MetricsContext] getConfusions error:', err);
+      return [];
+    }
+  }, []);
+
+  // NEW: Mastery + Gap Detection functions
+  const getGapWords = useCallback((): string[] => {
+    if (!Engine.isEnabled()) return [];
+    return Engine.getGapWords();
+  }, []);
+
+  const getAtRiskWords = useCallback((): string[] => {
+    if (!Engine.isEnabled()) return [];
+    return Engine.getAtRiskWords();
+  }, []);
+
+  const getMasterySummaryFn = useCallback((): MasterySummary => {
+    if (!Engine.isEnabled()) return DEFAULT_MASTERY_SUMMARY;
+    return Engine.getMasterySummary();
+  }, []);
+
+  const clearWordGap = useCallback(async (targetId: string): Promise<void> => {
+    if (!Engine.isEnabled()) return;
+    try {
+      await Engine.clearGap(targetId);
+      await refreshStats();
+    } catch (err) {
+      if (__DEV__) console.error('[MetricsContext] clearWordGap error:', err);
+    }
+  }, [refreshStats]);
+
+  const getActivityHistory = useCallback(async (days: number = 30): Promise<Engine.DailyActivity[]> => {
+    if (!Engine.isEnabled()) return [];
+    try {
+      return await Engine.getActivityHistory(days);
+    } catch (err) {
+      if (__DEV__) console.error('[MetricsContext] getActivityHistory error:', err);
+      return [];
+    }
+  }, []);
+
+  // NEW: Monthly Wrapped functions
+  const getMonthlyWrap = useCallback(async (): Promise<Engine.MonthlyWrap> => {
+    if (!Engine.isEnabled()) {
+      return {
+        current: {
+          month: '',
+          wordsLearned: 0,
+          wordsMastered: 0,
+          wordsReviewed: 0,
+          totalPracticeEvents: 0,
+          totalTimeMinutes: 0,
+          longestStreak: 0,
+          activeDays: 0,
+          perfectWeeks: 0,
+          averageAccuracy: 0,
+          averageResponseMs: 0,
+          fastestResponseMs: 0,
+          vocabSnapshot: { critical: 0, weak: 0, stable: 0, strong: 0 },
+          mostPracticedWord: null,
+          mostImprovedWord: null,
+          mostConfusedPair: null,
+        },
+        previous: null,
+        comparison: null,
+      };
+    }
+    try {
+      return await Engine.getMonthlyWrap();
+    } catch (err) {
+      if (__DEV__) console.error('[MetricsContext] getMonthlyWrap error:', err);
+      throw err;
+    }
+  }, []);
+
+  const getMonthStats = useCallback(async (month: string): Promise<Engine.MonthlyStats> => {
+    if (!Engine.isEnabled()) {
+      return {
+        month,
+        wordsLearned: 0,
+        wordsMastered: 0,
+        wordsReviewed: 0,
+        totalPracticeEvents: 0,
+        totalTimeMinutes: 0,
+        longestStreak: 0,
+        activeDays: 0,
+        perfectWeeks: 0,
+        averageAccuracy: 0,
+        averageResponseMs: 0,
+        fastestResponseMs: 0,
+        vocabSnapshot: { critical: 0, weak: 0, stable: 0, strong: 0 },
+        mostPracticedWord: null,
+        mostImprovedWord: null,
+        mostConfusedPair: null,
+      };
+    }
+    try {
+      return await Engine.getMonthStats(month);
+    } catch (err) {
+      if (__DEV__) console.error('[MetricsContext] getMonthStats error:', err);
+      throw err;
+    }
+  }, []);
+
+  const getActiveMonths = useCallback(async (): Promise<string[]> => {
+    if (!Engine.isEnabled()) return [];
+    try {
+      return await Engine.getActiveMonths();
+    } catch (err) {
+      if (__DEV__) console.error('[MetricsContext] getActiveMonths error:', err);
+      return [];
+    }
+  }, []);
+
   const value: MetricsContextValue = {
     isReady,
     isEnabled: enabled && Engine.isEnabled(),
@@ -311,6 +602,13 @@ function MetricsProviderInner({
     averageMetric,
     totalWordsLearned,
     streak,
+    insights,
+
+    // Enhanced analytics
+    velocity,
+    skillScores,
+    confusionPairs,
+
     currentLevel: position.level,
     currentLessonIndex: position.lessonIndex,
 
@@ -322,6 +620,25 @@ function MetricsProviderInner({
     getWeakWords,
     getVocabDistribution,
     getQueue,
+
+    // On-demand fetchers
+    getVelocity,
+    getSkills,
+    getConfusions,
+
+    // Mastery + Gap Detection
+    masterySummary,
+    getGapWords,
+    getAtRiskWords,
+    getMasterySummary: getMasterySummaryFn,
+    clearWordGap,
+    getActivityHistory,
+
+    // Monthly Wrapped
+    getMonthlyWrap,
+    getMonthStats,
+    getActiveMonths,
+
     updatePosition: updatePositionFn,
     refreshStats,
   };
@@ -344,6 +661,11 @@ function MetricsFallback({ children }: { children: ReactNode }) {
     averageMetric: 0,
     totalWordsLearned: 0,
     streak: { current: 0, longest: 0, lastActiveDate: null },
+    insights: DEFAULT_INSIGHTS,
+    velocity: DEFAULT_VELOCITY,
+    skillScores: DEFAULT_SKILLS,
+    confusionPairs: [],
+    masterySummary: DEFAULT_MASTERY_SUMMARY,
     currentLevel: 1,
     currentLessonIndex: 0,
 
@@ -355,6 +677,55 @@ function MetricsFallback({ children }: { children: ReactNode }) {
     getWeakWords: () => [],
     getVocabDistribution: () => ({ critical: [], weak: [], stable: [], strong: [] }),
     getQueue: async () => [],
+    getVelocity: async () => DEFAULT_VELOCITY,
+    getSkills: async () => DEFAULT_SKILLS,
+    getConfusions: async () => [],
+    getGapWords: () => [],
+    getAtRiskWords: () => [],
+    getMasterySummary: () => DEFAULT_MASTERY_SUMMARY,
+    clearWordGap: async () => {},
+    getActivityHistory: async () => [],
+    getMonthlyWrap: async () => ({
+      current: {
+        month: '',
+        wordsLearned: 0,
+        wordsMastered: 0,
+        wordsReviewed: 0,
+        totalPracticeEvents: 0,
+        totalTimeMinutes: 0,
+        longestStreak: 0,
+        activeDays: 0,
+        perfectWeeks: 0,
+        averageAccuracy: 0,
+        averageResponseMs: 0,
+        fastestResponseMs: 0,
+        vocabSnapshot: { critical: 0, weak: 0, stable: 0, strong: 0 },
+        mostPracticedWord: null,
+        mostImprovedWord: null,
+        mostConfusedPair: null,
+      },
+      previous: null,
+      comparison: null,
+    }),
+    getMonthStats: async () => ({
+      month: '',
+      wordsLearned: 0,
+      wordsMastered: 0,
+      wordsReviewed: 0,
+      totalPracticeEvents: 0,
+      totalTimeMinutes: 0,
+      longestStreak: 0,
+      activeDays: 0,
+      perfectWeeks: 0,
+      averageAccuracy: 0,
+      averageResponseMs: 0,
+      fastestResponseMs: 0,
+      vocabSnapshot: { critical: 0, weak: 0, stable: 0, strong: 0 },
+      mostPracticedWord: null,
+      mostImprovedWord: null,
+      mostConfusedPair: null,
+    }),
+    getActiveMonths: async () => [],
     updatePosition: async () => {},
     refreshStats: async () => {},
   };
@@ -392,6 +763,11 @@ export function useMetrics(): MetricsContextValue {
       averageMetric: 0,
       totalWordsLearned: 0,
       streak: { current: 0, longest: 0, lastActiveDate: null },
+      insights: DEFAULT_INSIGHTS,
+      velocity: DEFAULT_VELOCITY,
+      skillScores: DEFAULT_SKILLS,
+      confusionPairs: [],
+      masterySummary: DEFAULT_MASTERY_SUMMARY,
       currentLevel: 1,
       currentLessonIndex: 0,
       record: async () => {},
@@ -402,6 +778,55 @@ export function useMetrics(): MetricsContextValue {
       getWeakWords: () => [],
       getVocabDistribution: () => ({ critical: [], weak: [], stable: [], strong: [] }),
       getQueue: async () => [],
+      getVelocity: async () => DEFAULT_VELOCITY,
+      getSkills: async () => DEFAULT_SKILLS,
+      getConfusions: async () => [],
+      getGapWords: () => [],
+      getAtRiskWords: () => [],
+      getMasterySummary: () => DEFAULT_MASTERY_SUMMARY,
+      clearWordGap: async () => {},
+      getActivityHistory: async () => [],
+      getMonthlyWrap: async () => ({
+        current: {
+          month: '',
+          wordsLearned: 0,
+          wordsMastered: 0,
+          wordsReviewed: 0,
+          totalPracticeEvents: 0,
+          totalTimeMinutes: 0,
+          longestStreak: 0,
+          activeDays: 0,
+          perfectWeeks: 0,
+          averageAccuracy: 0,
+          averageResponseMs: 0,
+          fastestResponseMs: 0,
+          vocabSnapshot: { critical: 0, weak: 0, stable: 0, strong: 0 },
+          mostPracticedWord: null,
+          mostImprovedWord: null,
+          mostConfusedPair: null,
+        },
+        previous: null,
+        comparison: null,
+      }),
+      getMonthStats: async () => ({
+        month: '',
+        wordsLearned: 0,
+        wordsMastered: 0,
+        wordsReviewed: 0,
+        totalPracticeEvents: 0,
+        totalTimeMinutes: 0,
+        longestStreak: 0,
+        activeDays: 0,
+        perfectWeeks: 0,
+        averageAccuracy: 0,
+        averageResponseMs: 0,
+        fastestResponseMs: 0,
+        vocabSnapshot: { critical: 0, weak: 0, stable: 0, strong: 0 },
+        mostPracticedWord: null,
+        mostImprovedWord: null,
+        mostConfusedPair: null,
+      }),
+      getActiveMonths: async () => [],
       updatePosition: async () => {},
       refreshStats: async () => {},
     };

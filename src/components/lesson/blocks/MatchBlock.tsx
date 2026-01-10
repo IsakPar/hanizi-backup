@@ -6,11 +6,11 @@
 
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
-import Animated, { FadeInDown, FadeIn } from 'react-native-reanimated';
+import Animated, { FadeInDown, FadeIn, Easing } from 'react-native-reanimated';
 import { Shuffle, Check } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { MatchBlockContent, BlockResult } from '../../../types/lesson';
-import { colors, spacing, borderRadius, shadows, typography } from '../../../theme';
+import { colors, spacing, borderRadius, shadows } from '../../../theme';
 
 interface MatchBlockProps {
   data: MatchBlockContent;
@@ -118,7 +118,7 @@ export function MatchBlock({ data, onNext }: MatchBlockProps) {
               return (
                 <Animated.View
                   key={pair.id}
-                  entering={FadeInDown.delay(index * 60).springify()}
+                  entering={FadeInDown.delay(index * 60).duration(300).easing(Easing.out(Easing.cubic))}
                 >
                   <TouchableOpacity
                     style={[
@@ -157,7 +157,7 @@ export function MatchBlock({ data, onNext }: MatchBlockProps) {
               return (
                 <Animated.View
                   key={pair.id}
-                  entering={FadeInDown.delay(index * 60 + 30).springify()}
+                  entering={FadeInDown.delay(index * 60 + 30).duration(300).easing(Easing.out(Easing.cubic))}
                 >
                   <TouchableOpacity
                     style={[
@@ -204,12 +204,12 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: spacing.xl,
+    paddingTop: 80,
     paddingBottom: 40,
   },
   header: {
     alignItems: 'center',
     marginBottom: spacing.xl,
-    marginTop: spacing.lg,
   },
   iconBadge: {
     width: 56,
@@ -222,7 +222,9 @@ const styles = StyleSheet.create({
     ...shadows.md,
   },
   title: {
-    ...typography.h2,
+    fontSize: 24,
+    fontWeight: '700',
+    color: colors.textPrimary,
     marginBottom: spacing.xs,
   },
   subtitle: {

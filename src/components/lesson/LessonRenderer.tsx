@@ -11,7 +11,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, Settings } from 'lucide-react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { LessonBackground } from './LessonBackground';
-import { LessonData, LessonBlock, BlockResult } from '../../types/lesson';
+import { LessonSettings, LessonSettingsState, defaultLessonSettings, loadLessonSettings, saveLessonSettings } from './LessonSettings';
+import { LessonData, LessonBlock, BlockResult, SummaryBlockContent } from '../../types/lesson';
+import { addXPDirectly, weightedScoreToXP } from '../../hooks/useXP';
+import { useLessonTracking } from '../../hooks/useLessonTracking';
 import { colors, spacing, shadows } from '../../theme';
 
 // Import block components
@@ -59,31 +62,59 @@ export function LessonRenderer({ lesson, onExit, onComplete }: LessonRendererPro
   const insets = useSafeAreaInsets();
   const [currentIndex, setCurrentIndex] = useState(0);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [settings, setSettings] = useState<LessonSettingsState>(defaultLessonSettings);
   const blockStartTime = useRef<number>(Date.now());
+
+  // Smart Layer tracking
+  const { startLesson, recordBlockResult, completeLesson, isInteractiveBlock } = useLessonTracking();
 
   const currentBlock = lesson.blocks[currentIndex];
   const progress = ((currentIndex + 1) / lesson.blocks.length) * 100;
+
+  // Load persisted settings on mount and start tracking
+  useEffect(() => {
+    loadLessonSettings().then(setSettings);
+    startLesson(); // Begin tracking session
+  }, [startLesson]);
 
   // Reset timer when block changes
   useEffect(() => {
     blockStartTime.current = Date.now();
   }, [currentIndex]);
 
+  // Handle settings change with persistence
+  const handleSettingsChange = (newSettings: LessonSettingsState) => {
+    setSettings(newSettings);
+    saveLessonSettings(newSettings);
+  };
+
   const handleNext = (result?: BlockResult) => {
-    // Log result for future tracking
-    if (result) {
-      console.log('[LessonRenderer] Block completed:', {
-        blockType: currentBlock.type,
-        correct: result.correct,
-        durationMs: result.durationMs,
-      });
+    // Track interactive block results to Smart Layer
+    if (result && isInteractiveBlock(currentBlock.type)) {
+      recordBlockResult(currentBlock, result);
     }
 
     if (currentIndex < lesson.blocks.length - 1) {
       setCurrentIndex(currentIndex + 1);
     } else {
-      // Lesson complete
-      console.log('[LessonRenderer] Lesson completed!');
+      // Lesson complete - get tracking stats
+      const stats = completeLesson();
+      
+      // Calculate XP from weighted score (the TRUE measure of effort)
+      const xpEarned = weightedScoreToXP(stats.weightedScore);
+      
+      if (xpEarned > 0) {
+        addXPDirectly(xpEarned);
+      }
+      
+      console.log('[LessonRenderer] Lesson completed!', {
+        xpEarned,
+        weightedScore: stats.weightedScore,
+        accuracy: Math.round(stats.accuracy * 100),
+        wordsTracked: stats.wordsTracked.length,
+      });
+      
       onComplete?.();
       onExit();
     }
@@ -103,7 +134,7 @@ export function LessonRenderer({ lesson, onExit, onComplete }: LessonRendererPro
         return <HeroBlock data={block} onNext={handleNext} />;
 
       case 'vocabulary':
-        return <VocabularyBlock data={block} onNext={handleNext} />;
+        return <VocabularyBlock data={block} onNext={handleNext} settings={settings} />;
 
       case 'quiz':
         return <QuizBlock data={block} onNext={handleNext} />;
@@ -115,31 +146,31 @@ export function LessonRenderer({ lesson, onExit, onComplete }: LessonRendererPro
         return <TipBlock data={block} onNext={handleNext} onBack={canGoBack ? handleBack : undefined} />;
 
       case 'pattern':
-        return <PatternBlock data={block} onNext={handleNext} onBack={canGoBack ? handleBack : undefined} />;
+        return <PatternBlock data={block} onNext={handleNext} onBack={canGoBack ? handleBack : undefined} settings={settings} />;
 
       case 'dialogue':
-        return <DialogueBlock data={block} onNext={handleNext} />;
+        return <DialogueBlock data={block} onNext={handleNext} settings={settings} />;
 
       case 'reading':
-        return <ReadingBlock data={block} onNext={handleNext} />;
+        return <ReadingBlock data={block} onNext={handleNext} settings={settings} />;
 
       case 'summary':
         return <SummaryBlock data={block} onNext={handleNext} />;
 
       case 'drag_sentence':
-        return <DragSentenceBlock data={block} onNext={handleNext} />;
+        return <DragSentenceBlock data={block} onNext={handleNext} settings={settings} />;
 
       case 'build_sentence':
-        return <BuildSentenceBlock data={block} onNext={handleNext} />;
+        return <BuildSentenceBlock data={block} onNext={handleNext} settings={settings} />;
 
       case 'intruder':
-        return <IntruderBlock data={block} onNext={handleNext} />;
+        return <IntruderBlock data={block} onNext={handleNext} settings={settings} />;
 
       case 'fill_blank':
         return <FillBlankBlock data={block} onNext={handleNext} />;
 
       case 'grammar':
-        return <GrammarBlock data={block} onNext={handleNext} onBack={canGoBack ? handleBack : undefined} />;
+        return <GrammarBlock data={block} onNext={handleNext} onBack={canGoBack ? handleBack : undefined} settings={settings} />;
 
       case 'match':
         return <MatchBlock data={block} onNext={handleNext} />;
@@ -148,7 +179,7 @@ export function LessonRenderer({ lesson, onExit, onComplete }: LessonRendererPro
         return <TranslationBlock data={block} onNext={handleNext} />;
 
       case 'scramble':
-        return <ScrambleBlock data={block} onNext={handleNext} />;
+        return <ScrambleBlock data={block} onNext={handleNext} settings={settings} />;
 
       case 'listening':
         return <ListeningBlock data={block} onNext={handleNext} />;
@@ -181,6 +212,15 @@ export function LessonRenderer({ lesson, onExit, onComplete }: LessonRendererPro
           <X size={22} color={colors.textPrimary} />
         </TouchableOpacity>
 
+        {/* Settings Button */}
+        <TouchableOpacity
+          style={[styles.settingsButton, { top: insets.top + 16 }]}
+          onPress={() => setShowSettings(true)}
+          activeOpacity={0.7}
+        >
+          <Settings size={20} color={colors.textSecondary} />
+        </TouchableOpacity>
+
         {/* Block Counter */}
         <View style={[styles.blockCounter, { top: insets.top + 20 }]}>
           <Text style={styles.blockCounterText}>
@@ -196,6 +236,14 @@ export function LessonRenderer({ lesson, onExit, onComplete }: LessonRendererPro
         >
           {renderBlock(currentBlock)}
         </Animated.View>
+
+        {/* Settings Modal */}
+        <LessonSettings
+          visible={showSettings}
+          settings={settings}
+          onSettingsChange={handleSettingsChange}
+          onClose={() => setShowSettings(false)}
+        />
 
         {/* Exit Confirmation Modal */}
         {showExitConfirm && (
@@ -257,9 +305,21 @@ const styles = StyleSheet.create({
     zIndex: 20,
     ...shadows.sm,
   },
-  blockCounter: {
+  settingsButton: {
     position: 'absolute',
     right: spacing.lg,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.9)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 20,
+    ...shadows.sm,
+  },
+  blockCounter: {
+    position: 'absolute',
+    right: spacing.lg + 48,
     zIndex: 20,
   },
   blockCounterText: {

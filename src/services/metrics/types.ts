@@ -31,6 +31,12 @@ export interface ScheduleState {
   nd: number;               // next date
   cs: number;               // consecutive
   ut: number;               // updated
+
+  // Confidence tracking (Phase 2)
+  cf: number;               // confidence factor (0.0-1.0, default 0.5)
+  fp: number;               // false positive count (predicted weak, was strong)
+  fn: number;               // false negative count (predicted strong, was weak)
+  dr: number;               // decay rate multiplier (0.5-2.5, default 1.0)
 }
 
 /** Target metadata from curriculum */
@@ -40,6 +46,10 @@ export interface TargetMeta {
   lv: number;               // level 1-9
   pi: number;               // position index in curriculum
   cr: boolean;              // critical flag
+
+  // Gap detection (Phase 3)
+  gap: boolean;             // true if demonstrated gap despite level
+  gc: number;               // gap count (times failed despite assumed mastery)
 }
 
 /** User curriculum position */
@@ -130,6 +140,8 @@ export interface StrengthEvent {
   sessionId?: string;
   /** Additional metadata */
   metadata?: Record<string, any>;
+  /** For MCQ: what wrong option user selected (for confusion tracking) */
+  selectedOption?: string;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -228,6 +240,27 @@ export const K = {
   
   // Critical floor
   CF: 15,
+
+  // Confidence tracking (Phase 2)
+  CFD: 0.5,                 // confidence factor default
+  CFL: 0.1,                 // confidence factor lower bound
+  CFU: 1.0,                 // confidence factor upper bound
+  CFI: 0.05,                // confidence increment on correct prediction
+  CFD_FP: 0.1,              // confidence decrease on false positive
+  CFD_FN: 0.1,              // confidence decrease on false negative
+  
+  // Decay rate bounds (Phase 2)
+  DRD: 1.0,                 // decay rate default
+  DRL: 0.5,                 // decay rate lower (2x faster decay)
+  DRU: 2.5,                 // decay rate upper (2.5x slower decay)
+  DRI_FP: 1.15,             // decay rate increase on false positive (slows decay)
+  DRD_FN: 0.85,             // decay rate decrease on false negative (speeds decay)
+  
+  // "Weak" prediction threshold
+  WT: 50,                   // metric below this = predicted weak
+  
+  // "Fast" response threshold for false positive detection
+  FRT: 5000,                // if answered correctly faster than this, "actually strong"
 } as const;
 
 // ═══════════════════════════════════════════════════════════════════════════

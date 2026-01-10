@@ -18,7 +18,7 @@ interface BlockFooterProps {
   nextLabel?: string;
   showBack?: boolean;
   disabled?: boolean;
-  variant?: 'primary' | 'success' | 'warning';
+  variant?: 'primary' | 'success' | 'warning' | 'light';
 }
 
 export function BlockFooter({
@@ -35,18 +35,25 @@ export function BlockFooter({
     primary: [colors.vermilion, colors.vermilionLight] as const,
     success: [colors.jade, colors.jadeLight] as const,
     warning: [colors.gold, colors.goldLight] as const,
+    light: ['#FFFFFF', '#F5F5F4'] as const,
   };
 
+  const isLightVariant = variant === 'light';
+
   return (
-    <View style={[styles.container, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}>
+    <View style={[
+      styles.container,
+      { paddingBottom: Math.max(insets.bottom, spacing.lg) },
+      isLightVariant && styles.containerTransparent,
+    ]}>
       {/* Back button */}
       {showBack && onBack && (
         <TouchableOpacity
-          style={styles.backButton}
+          style={[styles.backButton, isLightVariant && styles.backButtonLight]}
           onPress={onBack}
           activeOpacity={0.7}
         >
-          <ChevronLeft size={24} color={colors.textSecondary} />
+          <ChevronLeft size={24} color={isLightVariant ? 'rgba(255,255,255,0.8)' : colors.textSecondary} />
         </TouchableOpacity>
       )}
 
@@ -59,12 +66,14 @@ export function BlockFooter({
       >
         <LinearGradient
           colors={disabled ? [colors.textMuted, colors.textMuted] : gradientColors[variant]}
-          style={styles.nextButtonGradient}
+          style={[styles.nextButtonGradient, isLightVariant && styles.nextButtonGradientLight]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 0 }}
         >
-          <Text style={styles.nextButtonText}>{nextLabel}</Text>
-          <ArrowRight size={20} color="#FFFFFF" />
+          <Text style={[styles.nextButtonText, isLightVariant && styles.nextButtonTextDark]}>
+            {nextLabel}
+          </Text>
+          <ArrowRight size={20} color={isLightVariant ? colors.textPrimary : '#FFFFFF'} />
         </LinearGradient>
       </TouchableOpacity>
     </View>
@@ -85,6 +94,10 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.borderLight,
   },
+  containerTransparent: {
+    backgroundColor: 'transparent',
+    borderTopWidth: 0,
+  },
   backButton: {
     width: 48,
     height: 48,
@@ -96,6 +109,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     ...shadows.sm,
+  },
+  backButtonLight: {
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderColor: 'rgba(255,255,255,0.2)',
   },
   nextButton: {
     flex: 1,
@@ -112,9 +129,19 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     ...shadows.vermilionGlow,
   },
+  nextButtonGradientLight: {
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 12,
+    elevation: 6,
+  },
   nextButtonText: {
     color: '#FFFFFF',
     fontSize: 17,
     fontWeight: '600',
+  },
+  nextButtonTextDark: {
+    color: colors.textPrimary,
   },
 });

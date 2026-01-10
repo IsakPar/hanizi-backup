@@ -14,7 +14,7 @@ import {
   Pressable,
   Switch,
 } from 'react-native';
-import { Settings, X, Type, Volume2, Vibrate } from 'lucide-react-native';
+import { Settings, X, Type, Volume2, Vibrate, Music } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { colors, typography, spacing, borderRadius, shadows } from '../../../theme';
 
@@ -22,6 +22,7 @@ export interface PracticeSettingsState {
   showPinyin: boolean;
   autoPlayAudio: boolean;
   hapticsEnabled: boolean;
+  soundEnabled: boolean;
 }
 
 interface PracticeSettingsProps {
@@ -141,6 +142,29 @@ export function PracticeSettings({
                     onValueChange={(value) => updateSetting('hapticsEnabled', value)}
                     trackColor={{ false: colors.border, true: colors.gold + '60' }}
                     thumbColor={settings.hapticsEnabled ? colors.gold : colors.textTertiary}
+                  />
+                </View>
+
+                <View style={styles.divider} />
+
+                {/* Sound Effects */}
+                <View style={styles.settingRow}>
+                  <View style={styles.settingInfo}>
+                    <View style={[styles.settingIcon, { backgroundColor: colors.jadeSubtle }]}>
+                      <Music size={18} color={colors.jade} />
+                    </View>
+                    <View>
+                      <Text style={styles.settingLabel}>Sound Effects</Text>
+                      <Text style={styles.settingDescription}>
+                        Play sounds on correct/wrong
+                      </Text>
+                    </View>
+                  </View>
+                  <Switch
+                    value={settings.soundEnabled}
+                    onValueChange={(value) => updateSetting('soundEnabled', value)}
+                    trackColor={{ false: colors.border, true: colors.jade + '60' }}
+                    thumbColor={settings.soundEnabled ? colors.jade : colors.textTertiary}
                   />
                 </View>
               </View>

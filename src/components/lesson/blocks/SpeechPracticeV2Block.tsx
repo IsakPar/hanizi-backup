@@ -1,15 +1,20 @@
 /**
  * SpeechPracticeV2Block
  *
- * Advanced speaking practice with tone scoring visualization.
+ * Advanced speaking practice with real tone scoring using the ToneGrading service.
+ * Records audio, analyzes pronunciation, and provides per-syllable feedback.
  */
 
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
-import Animated, { FadeIn, FadeInDown, useAnimatedStyle, withRepeat, withTiming, useSharedValue, withSequence } from 'react-native-reanimated';
+import React, { useState, useRef, useEffect } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Platform } from 'react-native';
+import Animated, { FadeIn, FadeInDown, useAnimatedStyle, withRepeat, withTiming, useSharedValue, withSequence, Easing, cancelAnimation } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Mic, Volume2, ArrowRight, Check, SkipForward, RefreshCw } from 'lucide-react-native';
+import { Mic, Volume2, ArrowRight, Check, SkipForward, RefreshCw, AlertCircle } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
+import { Audio } from 'expo-av';
+import * as FileSystem from 'expo-file-system';
+import { useAudio } from '../../../services/audio';
+import { ToneGrading, type SyllableResult, type ToneGradingResult } from '../../../services/tone-grading';
 import { SpeechPracticeV2BlockContent, BlockResult } from '../../../types/lesson';
 import { colors, spacing, borderRadius, shadows, typography } from '../../../theme';
 
@@ -19,74 +24,217 @@ interface SpeechPracticeV2BlockProps {
 }
 
 const TONE_COLORS = {
-  correct: colors.jade,
-  close: colors.gold,
-  wrong: colors.vermilion,
+  excellent: colors.jade,
+  good: colors.jade,
+  fair: colors.gold,
+  poor: colors.vermilion,
+};
+
+// Recording configuration for WAV output
+const RECORDING_OPTIONS: Audio.RecordingOptions = {
+  android: {
+    extension: '.wav',
+    outputFormat: Audio.AndroidOutputFormat.DEFAULT,
+    audioEncoder: Audio.AndroidAudioEncoder.DEFAULT,
+    sampleRate: 16000,
+    numberOfChannels: 1,
+    bitRate: 256000,
+  },
+  ios: {
+    extension: '.wav',
+    audioQuality: Audio.IOSAudioQuality.HIGH,
+    sampleRate: 16000,
+    numberOfChannels: 1,
+    bitRate: 256000,
+    linearPCMBitDepth: 16,
+    linearPCMIsBigEndian: false,
+    linearPCMIsFloat: false,
+  },
+  web: {
+    mimeType: 'audio/wav',
+    bitsPerSecond: 256000,
+  },
 };
 
 export function SpeechPracticeV2Block({ data, onNext }: SpeechPracticeV2BlockProps) {
   const [isRecording, setIsRecording] = useState(false);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [hasRecorded, setHasRecorded] = useState(false);
-  const [toneResults, setToneResults] = useState<{ score: number; color: string }[]>([]);
-  const [overallScore, setOverallScore] = useState<number | null>(null);
+  const [gradingResult, setGradingResult] = useState<ToneGradingResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [startTime] = useState(Date.now());
+  const [permissionGranted, setPermissionGranted] = useState<boolean | null>(null);
 
+  const recordingRef = useRef<Audio.Recording | null>(null);
+  const { playFromPath } = useAudio();
   const pulseScale = useSharedValue(1);
 
   const pulseStyle = useAnimatedStyle(() => ({
     transform: [{ scale: pulseScale.value }],
   }));
 
+  // Request microphone permission on mount
+  useEffect(() => {
+    (async () => {
+      try {
+        const { status } = await Audio.requestPermissionsAsync();
+        setPermissionGranted(status === 'granted');
+        
+        if (status !== 'granted') {
+          setError('Microphone permission is required for speech practice.');
+        }
+      } catch (err) {
+        console.error('[SpeechPracticeV2Block] Permission error:', err);
+        setPermissionGranted(false);
+        setError('Could not request microphone permission.');
+      }
+    })();
+  }, []);
+
+  // Cleanup recording on unmount
+  useEffect(() => {
+    return () => {
+      if (recordingRef.current) {
+        recordingRef.current.stopAndUnloadAsync().catch(() => {});
+      }
+      cancelAnimation(pulseScale);
+    };
+  }, []);
+
   const handlePlayReference = () => {
-    // In a real app, this would play the reference audio
-    console.log('[SpeechPracticeV2Block] Playing reference audio:', data.audioUrl);
+    if (data.audioUrl) {
+      playFromPath(data.audioUrl);
+    }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   };
 
-  const handleStartRecording = () => {
-    setIsRecording(true);
-    setHasRecorded(false);
-    setToneResults([]);
-    setOverallScore(null);
-    pulseScale.value = withRepeat(
-      withSequence(
-        withTiming(1.15, { duration: 400 }),
-        withTiming(1, { duration: 400 })
-      ),
-      -1
-    );
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    console.log('[SpeechPracticeV2Block] Started recording');
+  const handleStartRecording = async () => {
+    if (!permissionGranted) {
+      Alert.alert(
+        'Permission Required',
+        'Please enable microphone access in Settings to use speech practice.',
+        [{ text: 'OK' }]
+      );
+      return;
+    }
+
+    try {
+      // Reset state
+      setError(null);
+      setGradingResult(null);
+      setHasRecorded(false);
+
+      // Configure audio mode for recording
+      await Audio.setAudioModeAsync({
+        allowsRecordingIOS: true,
+        playsInSilentModeIOS: true,
+      });
+
+      // Start recording
+      const recording = new Audio.Recording();
+      await recording.prepareToRecordAsync(RECORDING_OPTIONS);
+      await recording.startAsync();
+      
+      recordingRef.current = recording;
+      setIsRecording(true);
+
+      // Start pulse animation
+      pulseScale.value = withRepeat(
+        withSequence(
+          withTiming(1.15, { duration: 400 }),
+          withTiming(1, { duration: 400 })
+        ),
+        -1
+      );
+
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      console.log('[SpeechPracticeV2Block] Recording started');
+    } catch (err) {
+      console.error('[SpeechPracticeV2Block] Start recording error:', err);
+      setError('Failed to start recording. Please try again.');
+      setIsRecording(false);
+    }
   };
 
-  const handleStopRecording = () => {
-    setIsRecording(false);
-    setHasRecorded(true);
-    pulseScale.value = 1;
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    console.log('[SpeechPracticeV2Block] Stopped recording');
+  const handleStopRecording = async () => {
+    if (!recordingRef.current || !isRecording) return;
 
-    // Simulate tone analysis results
-    const mockResults = data.segments.map(() => {
-      const score = Math.random();
-      let color = TONE_COLORS.wrong;
-      if (score > 0.8) color = TONE_COLORS.correct;
-      else if (score > 0.5) color = TONE_COLORS.close;
-      return { score, color };
-    });
-    setToneResults(mockResults);
-    setOverallScore(Math.round(mockResults.reduce((sum, r) => sum + r.score, 0) / mockResults.length * 100));
+    try {
+      // Stop animation
+      cancelAnimation(pulseScale);
+      pulseScale.value = 1;
+      setIsRecording(false);
+      setIsAnalyzing(true);
+
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+
+      // Stop recording
+      await recordingRef.current.stopAndUnloadAsync();
+      const uri = recordingRef.current.getURI();
+      recordingRef.current = null;
+
+      // Reset audio mode
+      await Audio.setAudioModeAsync({
+        allowsRecordingIOS: false,
+      });
+
+      console.log('[SpeechPracticeV2Block] Recording stopped, URI:', uri);
+
+      if (!uri) {
+        throw new Error('No recording URI available');
+      }
+
+      // Verify file exists
+      const fileInfo = await FileSystem.getInfoAsync(uri);
+      if (!fileInfo.exists) {
+        throw new Error('Recording file not found');
+      }
+
+      console.log('[SpeechPracticeV2Block] Recording file size:', fileInfo.size);
+
+      // Prepare pinyin array from segments
+      const pinyinWithTones = data.segments.map(s => s.pinyin);
+      const characters = data.segments.map(s => s.word).join('');
+
+      console.log('[SpeechPracticeV2Block] Grading:', { characters, pinyinWithTones });
+
+      // Grade the recording
+      const result = await ToneGrading.gradeWord({
+        audioUri: uri,
+        characters,
+        pinyinWithTones,
+      });
+
+      console.log('[SpeechPracticeV2Block] Grading result:', result);
+
+      setGradingResult(result);
+      setHasRecorded(true);
+
+      // Clean up the recording file
+      try {
+        await FileSystem.deleteAsync(uri, { idempotent: true });
+      } catch (cleanupErr) {
+        console.warn('[SpeechPracticeV2Block] Cleanup warning:', cleanupErr);
+      }
+
+    } catch (err) {
+      console.error('[SpeechPracticeV2Block] Stop/grade error:', err);
+      setError(err instanceof Error ? err.message : 'Failed to analyze recording');
+      setHasRecorded(false);
+    } finally {
+      setIsAnalyzing(false);
+    }
   };
 
   const handleRetry = () => {
     setHasRecorded(false);
-    setToneResults([]);
-    setOverallScore(null);
+    setGradingResult(null);
+    setError(null);
   };
 
   const handleContinue = () => {
     onNext({
-      correct: (overallScore || 0) >= 70,
+      correct: (gradingResult?.overallScore || 0) >= 70,
       durationMs: Date.now() - startTime,
     });
   };
@@ -96,6 +244,19 @@ export function SpeechPracticeV2Block({ data, onNext }: SpeechPracticeV2BlockPro
       correct: false,
       durationMs: Date.now() - startTime,
     });
+  };
+
+  // Get color for a syllable result
+  const getSyllableColor = (syllable: SyllableResult): string => {
+    return TONE_COLORS[syllable.grade] || colors.textTertiary;
+  };
+
+  // Get overall score color
+  const getScoreColor = (score: number): string => {
+    if (score >= 90) return colors.jade;
+    if (score >= 70) return colors.jade;
+    if (score >= 50) return colors.gold;
+    return colors.vermilion;
   };
 
   return (
@@ -133,35 +294,75 @@ export function SpeechPracticeV2Block({ data, onNext }: SpeechPracticeV2BlockPro
           )}
         </View>
 
-        {/* Tone Results Visualization */}
-        {hasRecorded && toneResults.length > 0 && (
+        {/* Error Display */}
+        {error && (
+          <Animated.View entering={FadeIn} style={styles.errorCard}>
+            <AlertCircle size={20} color={colors.vermilion} />
+            <Text style={styles.errorText}>{error}</Text>
+            <TouchableOpacity onPress={() => setError(null)} style={styles.errorDismiss}>
+              <Text style={styles.errorDismissText}>Dismiss</Text>
+            </TouchableOpacity>
+          </Animated.View>
+        )}
+
+        {/* Analyzing State */}
+        {isAnalyzing && (
+          <Animated.View entering={FadeIn} style={styles.analyzingCard}>
+            <ActivityIndicator size="large" color={colors.vermilion} />
+            <Text style={styles.analyzingText}>Analyzing your pronunciation...</Text>
+          </Animated.View>
+        )}
+
+        {/* Results Display */}
+        {hasRecorded && gradingResult && (
           <Animated.View entering={FadeIn} style={styles.resultsCard}>
+            {/* Score Header */}
             <View style={styles.scoreHeader}>
               <Text style={styles.scoreLabel}>Your Score</Text>
-              <Text style={[
-                styles.scoreValue,
-                { color: overallScore! >= 70 ? colors.jade : overallScore! >= 50 ? colors.gold : colors.vermilion }
-              ]}>
-                {overallScore}%
+              <Text style={[styles.scoreValue, { color: getScoreColor(gradingResult.overallScore) }]}>
+                {gradingResult.overallScore}%
               </Text>
             </View>
 
+            {/* Summary */}
+            <Text style={styles.summaryText}>{gradingResult.summary}</Text>
+
+            {/* Per-syllable Results */}
             <View style={styles.segmentsContainer}>
-              {data.segments.map((segment, index) => (
+              {gradingResult.syllables.map((syllable, index) => (
                 <Animated.View
                   key={index}
-                  entering={FadeInDown.delay(index * 100).springify()}
+                  entering={FadeInDown.delay(index * 100).duration(300).easing(Easing.out(Easing.cubic))}
                   style={styles.segmentItem}
                 >
-                  <View style={[
-                    styles.segmentTone,
-                    { backgroundColor: toneResults[index]?.color || colors.textTertiary }
-                  ]} />
-                  <Text style={styles.segmentWord}>{segment.word}</Text>
-                  <Text style={styles.segmentPinyin}>{segment.pinyin}</Text>
+                  <View style={[styles.segmentTone, { backgroundColor: getSyllableColor(syllable) }]} />
+                  <Text style={styles.segmentWord}>{syllable.character}</Text>
+                  <Text style={styles.segmentPinyin}>{syllable.pinyin}</Text>
+                  <Text style={[styles.segmentScore, { color: getSyllableColor(syllable) }]}>
+                    {syllable.score}
+                  </Text>
                 </Animated.View>
               ))}
             </View>
+
+            {/* Feedback for worst syllable */}
+            {gradingResult.syllables.some(s => s.grade === 'poor' || s.grade === 'fair') && (
+              <View style={styles.feedbackContainer}>
+                {gradingResult.syllables
+                  .filter(s => s.grade === 'poor' || s.grade === 'fair')
+                  .slice(0, 2)
+                  .map((syllable, index) => (
+                    <Text key={index} style={styles.feedbackText}>
+                      <Text style={styles.feedbackChar}>{syllable.character}:</Text> {syllable.feedback}
+                    </Text>
+                  ))}
+              </View>
+            )}
+
+            {/* Segmentation warning */}
+            {gradingResult.warning && (
+              <Text style={styles.warningText}>⚠️ {gradingResult.warning}</Text>
+            )}
 
             {data.hint && (
               <Text style={styles.hintText}>{data.hint}</Text>
@@ -170,7 +371,7 @@ export function SpeechPracticeV2Block({ data, onNext }: SpeechPracticeV2BlockPro
         )}
 
         {/* Recording Button */}
-        {!hasRecorded && (
+        {!hasRecorded && !isAnalyzing && (
           <View style={styles.recordingSection}>
             <Animated.View style={pulseStyle}>
               <TouchableOpacity
@@ -181,12 +382,15 @@ export function SpeechPracticeV2Block({ data, onNext }: SpeechPracticeV2BlockPro
                 onPressIn={handleStartRecording}
                 onPressOut={handleStopRecording}
                 activeOpacity={0.9}
+                disabled={!permissionGranted || isAnalyzing}
               >
                 <LinearGradient
                   colors={
                     isRecording
                       ? [colors.vermilion, colors.vermilionDark]
-                      : [colors.textSecondary, colors.textTertiary]
+                      : permissionGranted === false
+                        ? [colors.textTertiary, colors.textTertiary]
+                        : [colors.textSecondary, colors.textTertiary]
                   }
                   style={styles.recordGradient}
                 >
@@ -196,14 +400,18 @@ export function SpeechPracticeV2Block({ data, onNext }: SpeechPracticeV2BlockPro
             </Animated.View>
 
             <Text style={styles.recordingHint}>
-              {isRecording ? 'Speak now...' : 'Hold to record'}
+              {isRecording 
+                ? 'Speak now...' 
+                : permissionGranted === false
+                  ? 'Microphone access required'
+                  : 'Hold to record'}
             </Text>
           </View>
         )}
 
         {/* Actions */}
         <View style={styles.actionsContainer}>
-          {hasRecorded ? (
+          {hasRecorded && gradingResult ? (
             <Animated.View entering={FadeIn} style={styles.recordedActions}>
               <TouchableOpacity style={styles.retryButton} onPress={handleRetry}>
                 <RefreshCw size={18} color={colors.textSecondary} />
@@ -216,9 +424,9 @@ export function SpeechPracticeV2Block({ data, onNext }: SpeechPracticeV2BlockPro
                   style={styles.continueGradient}
                 >
                   <Text style={styles.continueText}>
-                    {(overallScore || 0) >= 70 ? 'Great!' : 'Continue'}
+                    {gradingResult.overallScore >= 70 ? 'Great!' : 'Continue'}
                   </Text>
-                  {(overallScore || 0) >= 70 ? (
+                  {gradingResult.overallScore >= 70 ? (
                     <Check size={20} color="#FFFFFF" />
                   ) : (
                     <ArrowRight size={20} color="#FFFFFF" />
@@ -227,7 +435,7 @@ export function SpeechPracticeV2Block({ data, onNext }: SpeechPracticeV2BlockPro
               </TouchableOpacity>
             </Animated.View>
           ) : (
-            !data.isMandatory && (
+            !isAnalyzing && !data.isMandatory && (
               <TouchableOpacity style={styles.skipButton} onPress={handleSkip}>
                 <SkipForward size={18} color={colors.textTertiary} />
                 <Text style={styles.skipButtonText}>Skip for now</Text>
@@ -317,6 +525,46 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.vermilion,
   },
+  errorCard: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.vermilionSubtle,
+    borderRadius: borderRadius.lg,
+    padding: spacing.md,
+    marginBottom: spacing.lg,
+    gap: spacing.sm,
+  },
+  errorText: {
+    flex: 1,
+    fontSize: 14,
+    color: colors.vermilion,
+  },
+  errorDismiss: {
+    paddingHorizontal: spacing.sm,
+  },
+  errorDismissText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.vermilion,
+  },
+  analyzingCard: {
+    width: '100%',
+    backgroundColor: colors.surface,
+    borderRadius: borderRadius.xl,
+    padding: spacing.xxl,
+    marginBottom: spacing.xl,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    gap: spacing.lg,
+    ...shadows.md,
+  },
+  analyzingText: {
+    fontSize: 16,
+    color: colors.textSecondary,
+    fontWeight: '500',
+  },
   resultsCard: {
     width: '100%',
     backgroundColor: colors.surface,
@@ -331,7 +579,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: spacing.lg,
+    marginBottom: spacing.sm,
   },
   scoreLabel: {
     fontSize: 15,
@@ -341,15 +589,22 @@ const styles = StyleSheet.create({
     fontSize: 28,
     fontWeight: '700',
   },
+  summaryText: {
+    fontSize: 14,
+    color: colors.textSecondary,
+    marginBottom: spacing.lg,
+  },
   segmentsContainer: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.sm,
+    gap: spacing.md,
     justifyContent: 'center',
+    marginBottom: spacing.lg,
   },
   segmentItem: {
     alignItems: 'center',
     padding: spacing.sm,
+    minWidth: 60,
   },
   segmentTone: {
     width: 8,
@@ -358,13 +613,41 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs,
   },
   segmentWord: {
-    fontSize: 20,
+    fontSize: 24,
     fontWeight: '500',
     color: colors.textPrimary,
   },
   segmentPinyin: {
     fontSize: 12,
     color: colors.textSecondary,
+    marginTop: 2,
+  },
+  segmentScore: {
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: 4,
+  },
+  feedbackContainer: {
+    backgroundColor: colors.surfaceTertiary,
+    borderRadius: borderRadius.md,
+    padding: spacing.md,
+    marginBottom: spacing.md,
+    gap: spacing.sm,
+  },
+  feedbackText: {
+    fontSize: 14,
+    color: colors.textSecondary,
+    lineHeight: 20,
+  },
+  feedbackChar: {
+    fontWeight: '600',
+    color: colors.textPrimary,
+  },
+  warningText: {
+    fontSize: 13,
+    color: colors.gold,
+    textAlign: 'center',
+    marginTop: spacing.sm,
   },
   hintText: {
     fontSize: 14,

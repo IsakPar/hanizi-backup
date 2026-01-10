@@ -8,24 +8,33 @@ import React, { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { MessageCircle, Volume2, ChevronRight } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import Animated, { FadeInDown, Easing } from 'react-native-reanimated';
 import { BlockFooter } from '../BlockFooter';
+import { useAudio } from '../../../services/audio';
 import { DialogueBlockContent } from '../../../types/lesson';
 import { colors, spacing, borderRadius, shadows, typography } from '../../../theme';
+import { LessonSettingsState } from '../LessonSettings';
 
 interface DialogueBlockProps {
   data: DialogueBlockContent;
   onNext: () => void;
+  settings?: LessonSettingsState;
 }
 
-export function DialogueBlock({ data, onNext }: DialogueBlockProps) {
+export function DialogueBlock({ data, onNext, settings }: DialogueBlockProps) {
+  const showPinyin = settings?.showPinyin ?? true;
   const [showTranslations, setShowTranslations] = useState(true);
+  const { playFromPath } = useAudio();
 
   const getSpeakerColor = (speaker: string) => {
     if (speaker === 'A' || speaker.toLowerCase().includes('a')) {
       return colors.vermilion;
     }
     return colors.jade;
+  };
+
+  const handlePlayExchangeAudio = (audioUrl: string) => {
+    playFromPath(audioUrl);
   };
 
   return (
@@ -59,7 +68,7 @@ export function DialogueBlock({ data, onNext }: DialogueBlockProps) {
             return (
               <Animated.View
                 key={index}
-                entering={FadeInDown.delay(index * 100).springify()}
+                entering={FadeInDown.delay(index * 100).duration(300).easing(Easing.out(Easing.cubic))}
                 style={[
                   styles.exchangeRow,
                   isLeftSide ? styles.exchangeLeft : styles.exchangeRight,
@@ -85,7 +94,7 @@ export function DialogueBlock({ data, onNext }: DialogueBlockProps) {
                   ]}
                 >
                   <Text style={styles.hanziText}>{exchange.hanzi}</Text>
-                  {exchange.pinyin && (
+                  {showPinyin && exchange.pinyin && (
                     <Text style={[styles.pinyinText, { color: speakerColor }]}>
                       {exchange.pinyin}
                     </Text>
@@ -95,7 +104,10 @@ export function DialogueBlock({ data, onNext }: DialogueBlockProps) {
                   )}
 
                   {exchange.audioUrl && (
-                    <TouchableOpacity style={styles.audioButton}>
+                    <TouchableOpacity
+                      style={styles.audioButton}
+                      onPress={() => handlePlayExchangeAudio(exchange.audioUrl!)}
+                    >
                       <Volume2 size={16} color={speakerColor} />
                     </TouchableOpacity>
                   )}

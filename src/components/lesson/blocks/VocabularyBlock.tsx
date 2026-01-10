@@ -6,45 +6,51 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, ScrollView } from 'react-native';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
-  withSpring,
-  withDelay,
-  withSequence,
   withTiming,
+  withDelay,
+  Easing,
 } from 'react-native-reanimated';
-import { Volume2, Sparkles } from 'lucide-react-native';
+import { Sparkles } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlockFooter } from '../BlockFooter';
+import { useAudio } from '../../../services/audio';
 import { VocabularyBlockContent, VocabularyItem } from '../../../types/lesson';
 import { colors, spacing, borderRadius, shadows, typography } from '../../../theme';
+import { AudioButton } from './shared';
+import { LessonSettingsState } from '../LessonSettings';
 
 interface VocabularyBlockProps {
   data: VocabularyBlockContent;
   onNext: () => void;
+  settings?: LessonSettingsState;
 }
 
-function VocabCard({ item, index }: { item: VocabularyItem; index: number }) {
-  const scale = useSharedValue(0.9);
+interface VocabCardProps {
+  item: VocabularyItem;
+  index: number;
+  onPlayAudio: (hanzi: string) => void;
+  isPlaying?: boolean;
+  showPinyin?: boolean;
+}
+
+function VocabCard({ item, index, onPlayAudio, isPlaying, showPinyin = true }: VocabCardProps) {
+  const scale = useSharedValue(0.95);
   const opacity = useSharedValue(0);
 
   useEffect(() => {
-    const delay = index * 150;
-    scale.value = withDelay(delay, withSpring(1, { damping: 12 }));
-    opacity.value = withDelay(delay, withSpring(1));
+    const delay = index * 100;
+    scale.value = withDelay(delay, withTiming(1, { duration: 300, easing: Easing.out(Easing.quad) }));
+    opacity.value = withDelay(delay, withTiming(1, { duration: 300, easing: Easing.out(Easing.quad) }));
   }, []);
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
     opacity: opacity.value,
   }));
-
-  const handlePlayAudio = () => {
-    // Audio playback would go here
-    console.log('[VocabularyBlock] Play audio:', item.hanzi);
-  };
 
   const highlightColor = {
     weak: colors.gold,
@@ -72,7 +78,9 @@ function VocabCard({ item, index }: { item: VocabularyItem; index: number }) {
         <Text style={styles.hanzi}>{item.hanzi}</Text>
 
         {/* Pinyin */}
-        <Text style={styles.pinyin}>{item.pinyin}</Text>
+        {showPinyin && item.pinyin && (
+          <Text style={styles.pinyin}>{item.pinyin}</Text>
+        )}
 
         {/* Divider */}
         <View style={styles.divider} />
@@ -81,20 +89,35 @@ function VocabCard({ item, index }: { item: VocabularyItem; index: number }) {
         <Text style={styles.meaning}>{item.meaning}</Text>
 
         {/* Audio button */}
-        <TouchableOpacity
-          style={styles.audioButton}
-          onPress={handlePlayAudio}
-          activeOpacity={0.7}
-        >
-          <Volume2 size={22} color={colors.vermilion} />
-        </TouchableOpacity>
+        <View style={styles.audioButtonContainer}>
+          <AudioButton
+            onPress={() => onPlayAudio(item.hanzi)}
+            isPlaying={isPlaying}
+            size="large"
+          />
+        </View>
       </LinearGradient>
     </Animated.View>
   );
 }
 
-export function VocabularyBlock({ data, onNext }: VocabularyBlockProps) {
+export function VocabularyBlock({ data, onNext, settings }: VocabularyBlockProps) {
   const isSingleItem = data.items.length === 1;
+  const [playingHanzi, setPlayingHanzi] = useState<string | null>(null);
+  const { playVocab, isPlaying } = useAudio();
+  const showPinyin = settings?.showPinyin ?? true;
+
+  const handlePlayAudio = (hanzi: string) => {
+    setPlayingHanzi(hanzi);
+    playVocab(hanzi);
+  };
+
+  // Clear playing state when audio finishes
+  useEffect(() => {
+    if (!isPlaying) {
+      setPlayingHanzi(null);
+    }
+  }, [isPlaying]);
 
   return (
     <View style={styles.container}>
@@ -116,7 +139,14 @@ export function VocabularyBlock({ data, onNext }: VocabularyBlockProps) {
         {/* Vocab cards */}
         <View style={isSingleItem ? styles.singleCardWrapper : styles.cardsGrid}>
           {data.items.map((item, index) => (
-            <VocabCard key={index} item={item} index={index} />
+            <VocabCard
+              key={index}
+              item={item}
+              index={index}
+              onPlayAudio={handlePlayAudio}
+              isPlaying={isPlaying && playingHanzi === item.hanzi}
+              showPinyin={showPinyin}
+            />
           ))}
         </View>
       </ScrollView>
@@ -208,15 +238,9 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontWeight: '500',
   },
-  audioButton: {
+  audioButtonContainer: {
     position: 'absolute',
     bottom: spacing.lg,
     right: spacing.lg,
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.vermilionSubtle,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });

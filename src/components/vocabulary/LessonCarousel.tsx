@@ -36,9 +36,10 @@ interface LessonCarouselProps {
   lessons: Lesson[];
   onPressLesson: (lesson: Lesson) => void;
   onPressSeeAll?: () => void;
+  isLoading?: boolean;
 }
 
-export function LessonCarousel({ lessons, onPressLesson, onPressSeeAll }: LessonCarouselProps) {
+export function LessonCarousel({ lessons, onPressLesson, onPressSeeAll, isLoading }: LessonCarouselProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const flatListRef = useRef<FlatList>(null);
 
@@ -113,6 +114,34 @@ export function LessonCarousel({ lessons, onPressLesson, onPressSeeAll }: Lesson
       </TouchableOpacity>
     );
   };
+
+  // Loading state
+  if (isLoading) {
+    return (
+      <View style={styles.container}>
+        <View style={styles.header}>
+          <Text style={styles.sectionTitle}>Lessons</Text>
+        </View>
+        <View style={styles.loadingContainer}>
+          <Text style={styles.loadingText}>Loading lessons...</Text>
+        </View>
+      </View>
+    );
+  }
+
+  // Empty state
+  if (lessons.length === 0) {
+    return (
+      <View style={styles.container}>
+        <View style={styles.header}>
+          <Text style={styles.sectionTitle}>Lessons</Text>
+        </View>
+        <View style={styles.emptyContainer}>
+          <Text style={styles.emptyText}>No lessons available</Text>
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
@@ -270,5 +299,23 @@ const styles = StyleSheet.create({
   indicatorActive: {
     backgroundColor: colors.vermilion,
     width: 18,
+  },
+  loadingContainer: {
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.xxl,
+    alignItems: 'center',
+  },
+  loadingText: {
+    ...typography.body,
+    color: colors.textTertiary,
+  },
+  emptyContainer: {
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.xxl,
+    alignItems: 'center',
+  },
+  emptyText: {
+    ...typography.body,
+    color: colors.textTertiary,
   },
 });

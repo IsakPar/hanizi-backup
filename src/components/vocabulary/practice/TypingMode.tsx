@@ -13,7 +13,7 @@ import {
   TouchableOpacity,
   Keyboard,
 } from 'react-native';
-import { Check, X, ArrowRight, Volume2 } from 'lucide-react-native';
+import { Check, X, ArrowRight, Volume2, Loader } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { PracticeWord, TypingResult } from '../../../types/practice';
 import { colors, typography, spacing, borderRadius, shadows } from '../../../theme';
@@ -22,6 +22,8 @@ interface TypingModeProps {
   word: PracticeWord;
   onResult: (result: TypingResult) => void;
   onPlayAudio: () => void;
+  isAudioPlaying?: boolean;
+  isAudioLoading?: boolean;
 }
 
 // Normalize pinyin for comparison (remove tones, spaces)
@@ -38,7 +40,13 @@ function normalizePinyin(pinyin: string): string {
     .trim();
 }
 
-export function TypingMode({ word, onResult, onPlayAudio }: TypingModeProps) {
+export function TypingMode({
+  word,
+  onResult,
+  onPlayAudio,
+  isAudioPlaying = false,
+  isAudioLoading = false,
+}: TypingModeProps) {
   const [input, setInput] = useState('');
   const [showResult, setShowResult] = useState(false);
   const [isCorrect, setIsCorrect] = useState(false);
@@ -93,11 +101,22 @@ export function TypingMode({ word, onResult, onPlayAudio }: TypingModeProps) {
         >
           {/* Audio button */}
           <TouchableOpacity
-            style={styles.audioButton}
-            onPress={onPlayAudio}
+            style={[
+              styles.audioButton,
+              isAudioPlaying && styles.audioButtonActive,
+            ]}
+            onPress={() => !isAudioLoading && onPlayAudio()}
             activeOpacity={0.7}
+            disabled={isAudioLoading}
           >
-            <Volume2 size={20} color={colors.vermilion} />
+            {isAudioLoading ? (
+              <Loader size={20} color={colors.vermilion} />
+            ) : (
+              <Volume2
+                size={20}
+                color={isAudioPlaying ? '#FFFFFF' : colors.vermilion}
+              />
+            )}
           </TouchableOpacity>
           <Text style={styles.hanzi}>{word.hanzi}</Text>
           <Text style={styles.meaning}>{word.meaning}</Text>
@@ -207,6 +226,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     ...shadows.sm,
+  },
+  audioButtonActive: {
+    backgroundColor: colors.vermilion,
   },
   hanzi: {
     fontSize: 64,

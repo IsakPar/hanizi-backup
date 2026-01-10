@@ -15,7 +15,7 @@ import {
   Animated,
   PanResponder,
 } from 'react-native';
-import { Check, X, Volume2 } from 'lucide-react-native';
+import { Check, X, Volume2, Loader } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { PracticeWord, FlashcardResult } from '../../../types/practice';
 import { colors, typography, spacing, borderRadius, shadows } from '../../../theme';
@@ -28,9 +28,18 @@ interface FlashcardModeProps {
   onResult: (result: FlashcardResult) => void;
   showPinyin?: boolean;
   onPlayAudio: () => void;
+  isAudioPlaying?: boolean;
+  isAudioLoading?: boolean;
 }
 
-export function FlashcardMode({ word, onResult, showPinyin = true, onPlayAudio }: FlashcardModeProps) {
+export function FlashcardMode({
+  word,
+  onResult,
+  showPinyin = true,
+  onPlayAudio,
+  isAudioPlaying = false,
+  isAudioLoading = false,
+}: FlashcardModeProps) {
   const [isFlipped, setIsFlipped] = useState(false);
   const cardStartTime = useRef(Date.now());
 
@@ -155,14 +164,25 @@ export function FlashcardMode({ word, onResult, showPinyin = true, onPlayAudio }
             >
               {/* Audio button */}
               <TouchableOpacity
-                style={styles.audioButton}
+                style={[
+                  styles.audioButton,
+                  isAudioPlaying && styles.audioButtonActive,
+                ]}
                 onPress={(e) => {
                   e.stopPropagation();
-                  onPlayAudio();
+                  if (!isAudioLoading) onPlayAudio();
                 }}
                 activeOpacity={0.7}
+                disabled={isAudioLoading}
               >
-                <Volume2 size={20} color={colors.vermilion} />
+                {isAudioLoading ? (
+                  <Loader size={20} color={colors.vermilion} />
+                ) : (
+                  <Volume2
+                    size={20}
+                    color={isAudioPlaying ? '#FFFFFF' : colors.vermilion}
+                  />
+                )}
               </TouchableOpacity>
               <View style={styles.cardContent}>
                 <Text style={styles.hanzi}>{word.hanzi}</Text>
@@ -281,6 +301,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     zIndex: 10,
     ...shadows.sm,
+  },
+  audioButtonActive: {
+    backgroundColor: colors.vermilion,
   },
   cardContent: {
     flex: 1,

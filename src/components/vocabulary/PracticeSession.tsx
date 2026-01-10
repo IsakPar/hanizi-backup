@@ -5,11 +5,12 @@
  * Premium Chinese-inspired design.
  */
 
-import React, { useState, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useRef, useEffect } from 'react';
 import { View, StyleSheet, ActivityIndicator, Text } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePracticeQueue, type QueueMode } from '../../hooks/usePracticeQueue';
 import { usePracticeFeedback } from '../../hooks/usePracticeFeedback';
+import { useAudio } from '../../services/audio';
 import type { PracticeResult, FlashcardResult, McqResult, TypingResult } from '../../types/practice';
 import { PracticeHeader } from './practice/PracticeHeader';
 import { FlashcardMode } from './practice/FlashcardMode';
@@ -53,13 +54,17 @@ export function PracticeSession({
     showPinyin: true,
     autoPlayAudio: false,
     hapticsEnabled: true,
+    soundEnabled: false,
   });
 
   // Haptic/sound feedback
   const feedback = usePracticeFeedback({
     hapticsEnabled: settings.hapticsEnabled,
-    soundEnabled: settings.autoPlayAudio,
+    soundEnabled: settings.soundEnabled,
   });
+
+  // Audio playback
+  const { playVocab, isPlaying, isLoading: isAudioLoading } = useAudio({ hskLevel });
 
   const {
     queue,
@@ -71,6 +76,8 @@ export function PracticeSession({
     isFallback,
     emptyReason,
     recordResult,
+    commitSession,
+    discardSession,
     reset,
   } = usePracticeQueue({
     mode: queueMode,
@@ -79,58 +86,70 @@ export function PracticeSession({
     currentLessonIndex,
   });
 
-  // Handle flashcard result
-  const handleFlashcardResult = useCallback(async (result: FlashcardResult) => {
+  // Commit results when session completes
+  useEffect(() => {
+    if (isComplete) {
+      commitSession();
+    }
+  }, [isComplete, commitSession]);
+
+  // Play audio for current word
+  const handlePlayAudio = useCallback(() => {
+    if (currentWord?.hanzi) {
+      playVocab(currentWord.hanzi);
+    }
+  }, [currentWord, playVocab]);
+
+  // Auto-play audio when word changes (if setting enabled)
+  useEffect(() => {
+    if (settings.autoPlayAudio && currentWord?.hanzi && !isComplete) {
+      playVocab(currentWord.hanzi);
+    }
+  }, [currentWord?.hanzi, settings.autoPlayAudio, isComplete, playVocab]);
+
+  // Handle flashcard result (buffered, not committed yet)
+  const handleFlashcardResult = useCallback((result: FlashcardResult) => {
     if (submitting) return;
     setSubmitting(true);
 
-    try {
-      if (result.correct) {
-        setCorrectCount(c => c + 1);
-        feedback.triggerSuccess();
-      } else {
-        feedback.triggerError();
-      }
-      await recordResult(result);
-    } finally {
-      setSubmitting(false);
+    if (result.correct) {
+      setCorrectCount(c => c + 1);
+      feedback.triggerSuccess();
+    } else {
+      feedback.triggerError();
     }
+    recordResult(result);
+    setSubmitting(false);
   }, [submitting, recordResult, feedback]);
 
-  // Handle quiz result
-  const handleQuizResult = useCallback(async (result: McqResult) => {
+  // Handle quiz result (buffered, not committed yet)
+  const handleQuizResult = useCallback((result: McqResult) => {
     if (submitting) return;
     setSubmitting(true);
 
-    try {
-      if (result.attempts <= 3) {
-        setCorrectCount(c => c + 1);
-        feedback.triggerSuccess();
-      } else {
-        feedback.triggerError();
-      }
-      await recordResult(result);
-    } finally {
-      setSubmitting(false);
+    if (result.attempts <= 3) {
+      setCorrectCount(c => c + 1);
+      feedback.triggerSuccess();
+    } else {
+      feedback.triggerError();
     }
+    recordResult(result);
+    setSubmitting(false);
   }, [submitting, recordResult, feedback]);
 
-  // Handle typing result
-  const handleTypingResult = useCallback(async (result: TypingResult) => {
+  // Handle typing result (buffered, not committed yet)
+  const handleTypingResult = useCallback((result: TypingResult) => {
     if (submitting) return;
     setSubmitting(true);
 
-    try {
-      if (result.correct) {
-        setCorrectCount(c => c + 1);
-        feedback.triggerSuccess();
-      } else {
-        feedback.triggerError();
-      }
-      await recordResult(result);
-    } finally {
-      setSubmitting(false);
+    if (result.correct) {
+      setCorrectCount(c => c + 1);
+      feedback.triggerSuccess();
+    } else {
+      feedback.triggerError();
     }
+    recordResult(result);
+    setSubmitting(false);
   }, [submitting, recordResult, feedback]);
 
   // Close with confirmation - always confirm before leaving
@@ -141,6 +160,12 @@ export function PracticeSession({
       onClose();
     }
   };
+
+  // Handle confirmed exit - discard buffered results
+  const handleConfirmExit = useCallback(() => {
+    discardSession();
+    onClose();
+  }, [discardSession, onClose]);
 
   // Loading state
   if (isLoading) {
@@ -203,7 +228,9 @@ export function PracticeSession({
             word={currentWord}
             onResult={handleFlashcardResult}
             showPinyin={settings.showPinyin}
-            onPlayAudio={() => {/* Audio playback placeholder */}}
+            onPlayAudio={handlePlayAudio}
+            isAudioPlaying={isPlaying}
+            isAudioLoading={isAudioLoading}
           />
         )}
 
@@ -212,7 +239,9 @@ export function PracticeSession({
             word={currentWord}
             onResult={handleQuizResult}
             showPinyin={settings.showPinyin}
-            onPlayAudio={() => {/* Audio playback placeholder */}}
+            onPlayAudio={handlePlayAudio}
+            isAudioPlaying={isPlaying}
+            isAudioLoading={isAudioLoading}
           />
         )}
 
@@ -220,7 +249,9 @@ export function PracticeSession({
           <TypingMode
             word={currentWord}
             onResult={handleTypingResult}
-            onPlayAudio={() => {/* Audio playback placeholder */}}
+            onPlayAudio={handlePlayAudio}
+            isAudioPlaying={isPlaying}
+            isAudioLoading={isAudioLoading}
           />
         )}
       </View>
@@ -229,7 +260,7 @@ export function PracticeSession({
       <ExitConfirmation
         visible={showExitConfirm}
         onCancel={() => setShowExitConfirm(false)}
-        onConfirm={onClose}
+        onConfirm={handleConfirmExit}
         wordsCompleted={currentIndex}
       />
 

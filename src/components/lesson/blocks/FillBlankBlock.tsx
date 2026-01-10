@@ -6,12 +6,12 @@
 
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
-import Animated, { FadeInDown, FadeIn } from 'react-native-reanimated';
+import Animated, { FadeInDown, FadeIn, Easing } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Edit3, Check, ArrowRight } from 'lucide-react-native';
-import * as Haptics from 'expo-haptics';
 import { FillBlankBlockContent, BlockResult } from '../../../types/lesson';
-import { colors, spacing, borderRadius, shadows, typography } from '../../../theme';
+import { colors, spacing, borderRadius, shadows } from '../../../theme';
+import { useExerciseState, BlockHeader } from './shared';
 
 interface FillBlankBlockProps {
   data: FillBlankBlockContent;
@@ -20,11 +20,10 @@ interface FillBlankBlockProps {
 
 export function FillBlankBlock({ data, onNext }: FillBlankBlockProps) {
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
-  const [isCorrect, setIsCorrect] = useState(false);
-  const [isWrong, setIsWrong] = useState(false);
   const [wrongAnswers, setWrongAnswers] = useState<Set<string>>(new Set());
-  const [attempts, setAttempts] = useState(0);
-  const [startTime] = useState(Date.now());
+
+  const { isCorrect, isWrong, markCorrect, markWrong, submitResult } =
+    useExerciseState({ onNext });
 
   const allOptions = [data.correctOption, ...data.options].filter(
     (opt, idx, arr) => arr.indexOf(opt) === idx
@@ -37,32 +36,17 @@ export function FillBlankBlock({ data, onNext }: FillBlankBlockProps) {
     if (isCorrect || wrongAnswers.has(option)) return;
 
     setSelectedOption(option);
-    setAttempts(attempts + 1);
 
     if (option === data.correctOption) {
-      setIsCorrect(true);
-      setIsWrong(false);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      setTimeout(() => {
-        onNext({
-          correct: true,
-          durationMs: Date.now() - startTime,
-          attempts: attempts + 1,
-        });
-      }, 1200);
+      markCorrect();
     } else {
-      setIsWrong(true);
+      markWrong();
       setWrongAnswers(new Set(wrongAnswers).add(option));
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
     }
   };
 
   const handleContinue = () => {
-    onNext({
-      correct: false,
-      durationMs: Date.now() - startTime,
-      attempts,
-    });
+    submitResult(false);
   };
 
   return (
@@ -71,13 +55,11 @@ export function FillBlankBlock({ data, onNext }: FillBlankBlockProps) {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Header */}
-        <View style={styles.header}>
-          <View style={styles.iconBadge}>
-            <Edit3 size={24} color="#FFFFFF" />
-          </View>
-          <Text style={styles.title}>Fill in the Blank</Text>
-        </View>
+        <BlockHeader
+          icon={<Edit3 size={16} color={colors.vermilion} />}
+          label="Fill in the blank"
+          instruction="Choose the correct word"
+        />
 
         {/* Sentence with blank */}
         <View style={styles.sentenceCard}>
@@ -115,7 +97,7 @@ export function FillBlankBlock({ data, onNext }: FillBlankBlockProps) {
             return (
               <Animated.View
                 key={option}
-                entering={FadeInDown.delay(index * 80).springify()}
+                entering={FadeInDown.delay(index * 80).duration(300).easing(Easing.out(Easing.cubic))}
               >
                 <TouchableOpacity
                   style={[
@@ -142,7 +124,7 @@ export function FillBlankBlock({ data, onNext }: FillBlankBlockProps) {
 
         {/* Success message */}
         {isCorrect && (
-          <Animated.View entering={FadeIn} style={styles.successMessage}>
+          <Animated.View entering={FadeIn.duration(200)} style={styles.successMessage}>
             <Check size={24} color={colors.jade} />
             <Text style={styles.successText}>Correct!</Text>
           </Animated.View>
@@ -150,7 +132,7 @@ export function FillBlankBlock({ data, onNext }: FillBlankBlockProps) {
 
         {/* Give up after too many attempts */}
         {wrongAnswers.size >= 3 && !isCorrect && (
-          <Animated.View entering={FadeIn} style={styles.hintSection}>
+          <Animated.View entering={FadeIn.duration(200)} style={styles.hintSection}>
             <Text style={styles.hintText}>
               The correct answer is: <Text style={styles.hintAnswer}>{data.correctOption}</Text>
             </Text>
@@ -176,25 +158,8 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: spacing.xl,
+    paddingTop: 80,
     paddingBottom: 40,
-  },
-  header: {
-    alignItems: 'center',
-    marginBottom: spacing.xl,
-    marginTop: spacing.lg,
-  },
-  iconBadge: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: colors.vermilion,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing.lg,
-    ...shadows.vermilionGlow,
-  },
-  title: {
-    ...typography.h2,
   },
   sentenceCard: {
     backgroundColor: colors.surface,

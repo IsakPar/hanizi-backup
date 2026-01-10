@@ -10,6 +10,7 @@ import Animated, { FadeIn, useAnimatedStyle, withRepeat, withTiming } from 'reac
 import { LinearGradient } from 'expo-linear-gradient';
 import { Mic, Volume2, ArrowRight, Check, SkipForward } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
+import { useAudio } from '../../../services/audio';
 import { SpeakingBlockContent, BlockResult } from '../../../types/lesson';
 import { colors, spacing, borderRadius, shadows, typography } from '../../../theme';
 
@@ -22,6 +23,8 @@ export function SpeakingBlock({ data, onNext }: SpeakingBlockProps) {
   const [isRecording, setIsRecording] = useState(false);
   const [hasRecorded, setHasRecorded] = useState(false);
   const [startTime] = useState(Date.now());
+
+  const { playFromPath } = useAudio();
 
   const pulseStyle = useAnimatedStyle(() => {
     return {
@@ -36,8 +39,9 @@ export function SpeakingBlock({ data, onNext }: SpeakingBlockProps) {
   });
 
   const handlePlayReference = () => {
-    // In a real app, this would play the reference audio
-    console.log('[SpeakingBlock] Playing reference audio:', data.audioUrl);
+    if (data.audioUrl) {
+      playFromPath(data.audioUrl);
+    }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   };
 

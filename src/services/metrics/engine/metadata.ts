@@ -30,6 +30,9 @@ export async function syncMetas(metas: MetaInput[]): Promise<void> {
     lv: m.hskLevel,
     pi: m.lessonIndex,
     cr: m.isCritical ?? false,
+    // Gap detection defaults
+    gap: false,
+    gc: 0,
   }));
 
   await Storage.bulkSaveMeta(converted, now);

@@ -194,13 +194,41 @@ export interface SpeechPracticeV2BlockContent extends BaseBlock {
   isMandatory?: boolean;
 }
 
-// 12. Listening - Audio comprehension
+// 12. Listening - Audio comprehension (enhanced with multiple variants)
 export interface ListeningBlockContent extends BaseBlock {
   type: 'listening';
   audioUrl: string;
+  
+  // The actual transcript
+  transcript?: string;
+  transcriptPinyin?: string;
+  transcriptEnglish?: string;
+  
+  // Variant determines UI
+  mode: 'select_meaning' | 'select_hanzi' | 'player_only' | 'drag_drop' | 'fill_gap' | 'comprehension';
+  
+  // For MCQ variants (select_meaning, select_hanzi)
   options?: string[];
   correctOption?: string;
-  mode: 'select_meaning' | 'select_hanzi' | 'player_only';
+  
+  // For drag_drop variant - arrange words heard
+  segments?: string[];
+  distractorSegments?: string[];
+  correctOrder?: string[];
+  
+  // For fill_gap variant - fill missing word
+  sentenceWithGap?: string;
+  gapOptions?: string[];
+  correctGapAnswer?: string;
+  
+  // For comprehension variant - answer questions about dialogue
+  question?: string;
+  questionOptions?: { text: string; isCorrect: boolean }[];
+  
+  // Playback settings
+  maxPlays?: number;
+  showTranscriptAfter?: boolean;
+  
   testingSkill?: TestingSkill;
 }
 
